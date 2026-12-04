@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Logotipo Brick Rifa — Tijolo com coração solidário">
+  <!-- Sombra / base 3D do tijolo -->
+  <rect x="6" y="18" width="52" height="36" rx="7" fill="#7C2E12" />
+  <!-- Face principal do tijolo -->
+  <rect x="6" y="13" width="52" height="35" rx="7" fill="#C85A28" />
+  <!-- Realce superior do tijolo -->
+  <path d="M13 13h38a7 7 0 0 1 7 7v2H6v-2a7 7 0 0 1 7-7z" fill="#DF7842" />
+  <!-- Detalhes sutis de encaixe/bloco nas laterais -->
+  <rect x="12" y="21" width="6" height="19" rx="3" fill="#A44219" opacity="0.55" />
+  <rect x="46" y="21" width="6" height="19" rx="3" fill="#A44219" opacity="0.55" />
+  <!-- Coração solidário central -->
+  <path
+    d="M32 42.5c-.5 0-1-.18-1.4-.52C24.5 36.7 21 33.1 21 28.4c0-3.4 2.65-6.1 5.95-6.1 1.95 0 3.77.96 5.05 2.48 1.28-1.52 3.1-2.48 5.05-2.48 3.3 0 5.95 2.7 5.95 6.1 0 4.7-3.5 8.3-9.6 13.58-.4.34-.9.52-1.4.52z"
+    fill="#FFF8F0"
+    stroke="#7C2E12"
+    stroke-width="2"
+    stroke-linejoin="round"
+  />
+</svg>

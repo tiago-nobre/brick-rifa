@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Brick Rifa — Rifa Solidária do Tijolo. Escolha seus números de 01 a 1000, reserve e pague via Pix."
+    />
+    <meta name="theme-color" content="#6E2E17" />
+    <title>Brick Rifa — Rifa Solidária do Tijolo</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#conteudo-principal">Pular para o conteúdo</a>
+
+    <!-- Cabeçalho fixo -->
+    <header class="site-header" role="banner">
+      <div class="container header-inner">
+        <div class="brand">
+          <img
+            id="header-logo"
+            src="/favicon.svg"
+            alt="Logotipo Brick Rifa"
+            class="brand-logo"
+            width="44"
+            height="44"
+          />
+          <div class="brand-text">
+            <span id="header-app-name" class="brand-kicker">Brick Rifa</span>
+            <h1 id="header-title" class="brand-title">Rifa Solidária do Tijolo</h1>
+          </div>
+        </div>
+
+        <nav class="header-actions" aria-label="Etapas da reserva">
+          <ol class="stepper" id="stepper">
+            <li class="step-pill is-active" data-step="1">
+              <span class="step-num">1</span>
+              <span class="step-label">Números</span>
+            </li>
+            <li class="step-pill" data-step="2">
+              <span class="step-num">2</span>
+              <span class="step-label">Dados</span>
+            </li>
+            <li class="step-pill" data-step="3">
+              <span class="step-num">3</span>
+              <span class="step-label">Pix</span>
+            </li>
+          </ol>
+
+          <button
+            type="button"
+            id="refresh-btn"
+            class="btn btn-header-refresh"
+            aria-label="Atualizar disponibilidade dos números"
+            title="Atualizar números da planilha"
+          >
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M20 12a8 8 0 1 1-2.34-5.66M20 4v6h-6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span class="refresh-text">Atualizar</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main id="conteudo-principal" class="container main-content">
+      <!-- PASSO 1: Grade de números e painel de seleção -->
+      <section id="step-1" class="step-section" aria-labelledby="step1-heading">
+        <div class="intro-card">
+          <div class="intro-copy">
+            <h2 id="step1-heading" class="section-title">1. Escolha seus números</h2>
+            <p id="step1-subtitle" class="section-subtitle">
+              Toque nos números disponíveis para selecionar. Reservas sem confirmação expiram após 2 horas.
+            </p>
+          </div>
+          <div class="intro-badges">
+            <div class="info-chip">
+              <span class="info-chip-label">Valor por número</span>
+              <strong id="price-badge" class="info-chip-value">R$ 25,00</strong>
+            </div>
+            <div class="info-chip">
+              <span class="info-chip-label">Disponíveis</span>
+              <strong id="count-disponiveis" class="info-chip-value">—</strong>
+            </div>
+            <div class="info-chip">
+              <span class="info-chip-label">Reservados</span>
+              <strong id="count-reservados" class="info-chip-value">—</strong>
+            </div>
+            <div class="info-chip">
+              <span class="info-chip-label">Vendidos</span>
+              <strong id="count-vendidos" class="info-chip-value">—</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Feedback de carregamento ou erro da planilha -->
+        <div
+          id="sheet-status-banner"
+          class="status-banner is-hidden"
+          role="status"
+          aria-live="polite"
+        ></div>
+
+        <div class="step1-layout">
+          <div class="grid-column">
+            <!-- Painel de seleção automática e filtros -->
+            <div class="toolbar-card">
+              <div class="toolbar-row">
+                <div class="random-picker">
+                  <label for="random-qty-input" class="toolbar-label">
+                    Seleção automática
+                  </label>
+                  <div class="random-controls">
+                    <input
+                      id="random-qty-input"
+                      type="number"
+                      min="1"
+                      max="1000"
+                      value="5"
+                      inputmode="numeric"
+                      class="input-compact"
+                      aria-label="Quantidade de números aleatórios"
+                    />
+                    <button
+                      type="button"
+                      id="random-select-btn"
+                      class="btn btn-secondary"
+                    >
+                      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect
+                          x="3"
+                          y="3"
+                          width="18"
+                          height="18"
+                          rx="4"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2"
+                        />
+                        <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" />
+                        <circle cx="15.5" cy="8.5" r="1.4" fill="currentColor" />
+                        <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+                        <circle cx="8.5" cy="15.5" r="1.4" fill="currentColor" />
+                        <circle cx="15.5" cy="15.5" r="1.4" fill="currentColor" />
+                      </svg>
+                      <span id="random-btn-label">Selecionar aleatórios</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="jump-search">
+                  <label for="jump-number-input" class="toolbar-label">
+                    Ir para número
+                  </label>
+                  <div class="jump-controls">
+                    <input
+                      id="jump-number-input"
+                      type="number"
+                      min="1"
+                      max="1000"
+                      placeholder="Ex.: 250"
+                      inputmode="numeric"
+                      class="input-compact"
+                    />
+                    <button type="button" id="jump-number-btn" class="btn btn-ghost">
+                      Buscar
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="toolbar-subrow">
+                <div class="filter-group" role="group" aria-label="Filtrar números por status">
+                  <button
+                    type="button"
+                    class="filter-chip is-active"
+                    data-filter="all"
+                  >
+                    Todos
+                  </button>
+                  <button
+                    type="button"
+                    class="filter-chip"
+                    data-filter="available"
+                  >
+                    Só disponíveis
+                  </button>
+                </div>
+
+                <div class="toolbar-meta">
+                  <span id="last-updated-text" class="last-updated"></span>
+                  <button
+                    type="button"
+                    id="clear-selection-btn"
+                    class="btn btn-link-danger"
+                    disabled
+                  >
+                    Limpar seleção
+                  </button>
+                </div>
+              </div>
+
+              <div
+                id="selection-feedback"
+                class="inline-feedback is-hidden"
+                role="status"
+                aria-live="polite"
+              ></div>
+            </div>
+
+            <!-- Legenda de estados -->
+            <div class="legend-bar" aria-label="Legenda dos estados dos números">
+              <span class="legend-item">
+                <span class="legend-swatch swatch-disponivel" aria-hidden="true">01</span>
+                Disponível
+              </span>
+              <span class="legend-item">
+                <span class="legend-swatch swatch-selecionado" aria-hidden="true">
+                  02
+                  <svg class="swatch-icon" viewBox="0 0 16 16">
+                    <path
+                      d="M3.5 8.5 6.5 11.5 12.5 4.5"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </span>
+                Selecionado
+              </span>
+              <span class="legend-item">
+                <span class="legend-swatch swatch-reservado" aria-hidden="true">
+                  03
+                  <svg class="swatch-icon" viewBox="0 0 16 16">
+                    <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+                    <path d="M8 5v3.2l2 1.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                  </svg>
+                </span>
+                Reservado
+              </span>
+              <span class="legend-item">
+                <span class="legend-swatch swatch-vendido" aria-hidden="true">
+                  04
+                  <svg class="swatch-icon" viewBox="0 0 16 16">
+                    <path
+                      d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                </span>
+                Vendido
+              </span>
+            </div>
+
+            <!-- Abas de paginação de 100 em 100 + Todos -->
+            <div class="range-tabs" id="range-tabs" role="tablist" aria-label="Faixas de números"></div>
+
+            <!-- Grade de números -->
+            <div id="grid-loading-skeleton" class="grid-loading" aria-live="polite">
+              <div class="spinner" aria-hidden="true"></div>
+              <span>Carregando números da planilha...</span>
+            </div>
+
+            <div
+              id="numbers-grid"
+              class="numbers-grid"
+              role="region"
+              aria-label="Grade de números da rifa"
+            ></div>
+          </div>
+
+          <!-- Barra lateral de resumo (Desktop) / Barra fixa inferior (Mobile) -->
+          <aside class="summary-wrapper" aria-label="Resumo da seleção">
+            <div id="summary-card" class="summary-card">
+              <div class="summary-mobile-toggle-row">
+                <div class="summary-totals">
+                  <div class="summary-qty-line">
+                    <strong id="summary-qty">0 números</strong>
+                    <span class="summary-dot" aria-hidden="true">•</span>
+                    <strong id="summary-total" class="summary-total-value">R$ 0,00</strong>
+                  </div>
+                  <p id="summary-numbers-preview" class="summary-preview">
+                    Nenhum número selecionado
+                  </p>
+                </div>
+
+                <div class="summary-mobile-actions">
+                  <button
+                    type="button"
+                    id="toggle-selected-drawer-btn"
+                    class="btn btn-ghost btn-sm mobile-only-btn"
+                    aria-expanded="false"
+                    aria-controls="selected-chips-panel"
+                  >
+                    Ver
+                  </button>
+                  <button
+                    type="button"
+                    id="continue-btn"
+                    class="btn btn-primary"
+                    disabled
+                  >
+                    <span id="continue-btn-label">Continuar</span>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M5 12h14m-6-6 6 6-6 6"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <div id="selected-chips-panel" class="selected-chips-panel">
+                <div class="chips-header">
+                  <span class="chips-title">Números escolhidos (em ordem crescente)</span>
+                  <button
+                    type="button"
+                    id="summary-clear-btn"
+                    class="btn btn-link-danger btn-xs"
+                    disabled
+                  >
+                    Limpar tudo
+                  </button>
+                </div>
+                <div id="selected-chips-list" class="selected-chips-list">
+                  <span class="chips-empty">Toque nos números ao lado para montar seu jogo.</span>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- PASSO 2: Formulário de dados do comprador -->
+      <section id="step-2" class="step-section is-hidden" aria-labelledby="step2-heading">
+        <div class="step-narrow">
+          <button type="button" id="back-to-step1-btn" class="btn btn-back">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M19 12H5m6 6-6-6 6-6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span id="back-to-step1-label">Voltar e alterar números</span>
+          </button>
+
+          <div class="card form-card">
+            <h2 id="step2-heading" class="section-title">2. Seus dados para a reserva</h2>
+            <p id="step2-subtitle" class="section-subtitle">
+              Preencha seu nome completo e telefone com DDD. Os dois campos são obrigatórios.
+            </p>
+
+            <!-- Alerta de conflito ou falha de gravação -->
+            <div
+              id="reservation-error-alert"
+              class="alert-box alert-error is-hidden"
+              role="alert"
+              aria-live="assertive"
+            ></div>
+
+            <div class="recap-box" aria-label="Resumo dos números selecionados">
+              <div class="recap-row">
+                <span>Números selecionados (<strong id="step2-qty">0</strong>):</span>
+                <strong id="step2-numbers" class="recap-numbers"></strong>
+              </div>
+              <div class="recap-row recap-total-row">
+                <span>Valor total a pagar:</span>
+                <strong id="step2-total" class="recap-total">R$ 0,00</strong>
+              </div>
+            </div>
+
+            <form id="buyer-form" class="buyer-form" novalidate>
+              <div class="form-field">
+                <label for="buyer-name" class="field-label">
+                  Nome completo <span class="required-mark" aria-hidden="true">*</span>
+                </label>
+                <input
+                  id="buyer-name"
+                  name="nome"
+                  type="text"
+                  autocomplete="name"
+                  required
+                  placeholder="Ex.: Maria da Silva"
+                  class="text-input"
+                  aria-describedby="buyer-name-hint buyer-name-error"
+                />
+                <small id="buyer-name-hint" class="field-hint">
+                  Informe nome e sobrenome para identificar sua reserva.
+                </small>
+                <p id="buyer-name-error" class="field-error" role="alert"></p>
+              </div>
+
+              <div class="form-field">
+                <label for="buyer-phone" class="field-label">
+                  Telefone com DDD <span class="required-mark" aria-hidden="true">*</span>
+                </label>
+                <input
+                  id="buyer-phone"
+                  name="contato"
+                  type="tel"
+                  inputmode="numeric"
+                  autocomplete="tel"
+                  required
+                  maxlength="20"
+                  placeholder="Ex.: 27999998888"
+                  class="text-input"
+                  aria-describedby="buyer-phone-hint buyer-phone-error"
+                />
+                <small id="buyer-phone-hint" class="field-hint">
+                  Somente números, com 10 ou 11 dígitos (DDD incluído).
+                </small>
+                <p id="buyer-phone-error" class="field-error" role="alert"></p>
+              </div>
+
+              <div class="notice-soft">
+                <svg class="icon notice-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
+                  <path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+                <span id="step2-expiration-note">
+                  Sua reserva fica garantida por 2 horas. Após esse prazo sem confirmação, os números voltam a ficar disponíveis.
+                </span>
+              </div>
+
+              <button type="submit" id="submit-reservation-btn" class="btn btn-primary btn-lg btn-block">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M5 13l4 4L19 7"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <span id="submit-btn-text">Confirmar reserva</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- PASSO 3: Pagamento Pix + Confirmação + WhatsApp -->
+      <section id="step-3" class="step-section is-hidden" aria-labelledby="step3-heading">
+        <div class="step-narrow">
+          <div class="card confirmation-card">
+            <div class="confirmation-header">
+              <div class="success-badge" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path
+                    d="M5 13l4 4L19 7"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </div>
+              <div>
+                <h2 id="step3-heading" class="section-title">Reserva registrada!</h2>
+                <p class="section-subtitle">
+                  Código da reserva:
+                  <strong id="confirm-id" class="reservation-id-pill"></strong>
+                </p>
+              </div>
+            </div>
+
+            <!-- Contagem regressiva de 2 horas -->
+            <div id="countdown-box" class="countdown-box" aria-live="off">
+              <div class="countdown-label-row">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2" />
+                  <path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+                <span>Tempo restante para pagamento</span>
+              </div>
+              <strong id="countdown-timer" class="countdown-timer">02h 00m 00s</strong>
+              <span id="countdown-deadline" class="countdown-deadline"></span>
+            </div>
+
+            <!-- Conteúdo Pix injetado dinamicamente apenas nesta etapa -->
+            <div id="pix-payment-mount"></div>
+
+            <!-- Resumo da reserva -->
+            <div class="details-card">
+              <h3 class="details-title">Resumo da sua reserva</h3>
+              <dl class="details-list">
+                <div class="details-item">
+                  <dt>Nome</dt>
+                  <dd id="confirm-name"></dd>
+                </div>
+                <div class="details-item">
+                  <dt>Contato</dt>
+                  <dd id="confirm-phone"></dd>
+                </div>
+                <div class="details-item">
+                  <dt>Números (<span id="confirm-qty"></span>)</dt>
+                  <dd id="confirm-numbers" class="confirm-numbers-val"></dd>
+                </div>
+                <div class="details-item">
+                  <dt>Valor total</dt>
+                  <dd id="confirm-total" class="confirm-total-val"></dd>
+                </div>
+                <div class="details-item">
+                  <dt>Data e hora</dt>
+                  <dd id="confirm-datetime"></dd>
+                </div>
+                <div class="details-item">
+                  <dt>Identificador</dt>
+                  <dd id="confirm-id-detail"></dd>
+                </div>
+              </dl>
+            </div>
+
+            <!-- Lembrete obrigatório e botão WhatsApp -->
+            <div class="whatsapp-callout">
+              <p id="confirm-reminder-text" class="whatsapp-reminder">
+                Clique no botão abaixo para enviar seus dados ao administrador. Sem esse envio, o pagamento não pode ser confirmado.
+              </p>
+
+              <a
+                id="whatsapp-btn"
+                href="#"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="btn btn-whatsapp btn-lg btn-block"
+              >
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.8 14.08c-.24.69-1.42 1.32-1.97 1.4-.51.07-1.15.1-1.85-.12-.43-.14-.98-.32-1.69-.63-2.97-1.28-4.91-4.27-5.06-4.47-.15-.2-1.21-1.61-1.21-3.07 0-1.46.76-2.18 1.03-2.48.27-.3.59-.37.79-.37.2 0 .4.01.57.01.18 0 .43-.07.67.51.24.59.84 2.04.91 2.19.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.31.39-.44.52-.15.15-.3.31-.13.61.17.3.76 1.25 1.63 2.03 1.12 1 2.06 1.31 2.36 1.46.3.15.47.12.64-.07.17-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.96.3.15.49.22.57.35.07.12.07.72-.17 1.41z"
+                  />
+                </svg>
+                <span id="whatsapp-btn-label">Avisar o administrador pelo WhatsApp</span>
+              </a>
+
+              <p id="confirm-orientation-text" class="whatsapp-orientation">
+                Após pagar, envie seus dados pelo botão e aguarde a confirmação.
+              </p>
+              <p id="confirm-manual-note" class="whatsapp-note">
+                A confirmação do pagamento é feita manualmente pelo administrador na planilha após conferir o Pix.
+              </p>
+            </div>
+
+            <div class="confirmation-footer">
+              <button type="button" id="new-reservation-btn" class="btn btn-secondary">
+                Voltar à grade e fazer nova reserva
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/js/app.js"></script>
+  </body>
+</html>
