@@ -49,8 +49,6 @@ function cacheElements() {
   el.step1Subtitle = document.getElementById('step1-subtitle');
   el.priceBadge = document.getElementById('price-badge');
   el.countDisponiveis = document.getElementById('count-disponiveis');
-  el.countReservados = document.getElementById('count-reservados');
-  el.countVendidos = document.getElementById('count-vendidos');
   el.sheetStatusBanner = document.getElementById('sheet-status-banner');
 
   el.randomQtyInput = document.getElementById('random-qty-input');
@@ -312,8 +310,6 @@ function renderCounters() {
   const disponiveis = Math.max(0, total - reservados - vendidos);
 
   el.countDisponiveis.textContent = String(disponiveis);
-  el.countReservados.textContent = String(reservados);
-  el.countVendidos.textContent = String(vendidos);
 
   if (state.lastUpdatedIso) {
     el.lastUpdatedText.textContent = `Atualizado em ${formatDateTimeBR(

@@ -24,12 +24,138 @@ function generateLocalId(now) {
   return `BR-${stamp}-${suffix}`;
 }
 
+function normalizeAppsScriptUrl() {
+  const raw = process.env.GOOGLE_APPS_SCRIPT_URL || '';
+  return raw.trim().replace(/^["']|["']$/g, '');
+}
+
+function extractHtmlTitle(html) {
+  const match = String(html || '').match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  if (!match) return '';
+  return match[1].replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+
+function diagnoseHtmlResponse(rawText, finalUrl, statusCode, configuredUrl) {
+  const lower = String(rawText || '').toLowerCase();
+  const host = (() => {
+    try {
+      return new URL(finalUrl || configuredUrl).hostname;
+    } catch {
+      return '';
+    }
+  })();
+
+  if (
+    host.includes('accounts.google.com') ||
+    lower.includes('servicelogin') ||
+    lower.includes('fazer login') ||
+    lower.includes('sign in - google accounts')
+  ) {
+    return (
+      "O Google redirecionou a requisição para tela de login. No Apps Script, vá em 'Implantar → Gerenciar implantações → Editar' e confirme que 'Quem pode acessar' está exatamente como 'Qualquer pessoa' (e não 'Qualquer pessoa com Conta do Google' ou 'Apenas eu'). Se usar conta Google Workspace (corporativa/escolar), ela pode bloquear acesso anônimo; nesse caso, use uma conta @gmail.com pessoal."
+    );
+  }
+
+  if (
+    lower.includes('script function not found') ||
+    lower.includes('função de script não encontrada')
+  ) {
+    return (
+      "O Apps Script não encontrou a função doPost na versão publicada. Salve o arquivo Code.gs e atualize a implantação escolhendo 'Gerenciar implantações → Editar → Versão: Nova versão → Implantar'."
+    );
+  }
+
+  if (
+    lower.includes('authorization is required') ||
+    lower.includes('permissão necessária')
+  ) {
+    return (
+      'O Apps Script ainda não recebeu autorização para acessar a planilha. No editor do Apps Script, execute a função setupSheet uma vez e conceda as permissões.'
+    );
+  }
+
+  if (
+    statusCode === 404 ||
+    lower.includes('page not found') ||
+    lower.includes('não foi possível abrir o arquivo')
+  ) {
+    return (
+      'URL do Apps Script não encontrada (404). Verifique se a variável GOOGLE_APPS_SCRIPT_URL na Vercel contém a URL completa da implantação ativa terminada em /exec e faça um Redeploy na Vercel.'
+    );
+  }
+
+  const title = extractHtmlTitle(rawText);
+  const details = [
+    statusCode ? `HTTP ${statusCode}` : '',
+    host ? `host: ${host}` : '',
+    title ? `título: "${title}"` : ''
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+  return `Não foi possível ler a planilha: o Apps Script retornou uma página HTML (${details || 'sem detalhes'}). Verifique se a implantação está como 'Qualquer pessoa' com 'Nova versão' publicada, se a URL termina em /exec e se você fez Redeploy na Vercel após salvar as variáveis.`;
+}
+
+async function fetchFollowingAppsScriptRedirects(url, init, signal) {
+  let currentUrl = url;
+  let currentInit = { ...init, redirect: 'manual', signal };
+
+  for (let hop = 0; hop < 6; hop += 1) {
+    const response = await fetch(currentUrl, currentInit);
+
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location');
+      if (!location) return response;
+
+      const nextUrl = new URL(location, currentUrl).toString();
+      if (nextUrl.includes('accounts.google.com')) {
+        return {
+          ok: false,
+          status: response.status,
+          url: nextUrl,
+          text: async () => '<html><title>Sign in - Google Accounts</title>ServiceLogin</html>'
+        };
+      }
+
+      currentUrl = nextUrl;
+      // 301, 302 e 303 redirecionam o POST do Apps Script para GET no script.googleusercontent.com
+      if (response.status === 301 || response.status === 302 || response.status === 303) {
+        currentInit = {
+          method: 'GET',
+          headers: { Accept: 'application/json, text/plain, */*' },
+          redirect: 'manual',
+          signal
+        };
+      }
+      continue;
+    }
+
+    return response;
+  }
+
+  throw createHttpError(502, 'Excesso de redirecionamentos ao acessar o Google Apps Script.');
+}
+
 async function callAppsScript(payload) {
-  const url = process.env.GOOGLE_APPS_SCRIPT_URL;
+  const url = normalizeAppsScriptUrl();
   if (!url) {
     throw createHttpError(
       503,
-      'Integração com a planilha ainda não configurada. Defina GOOGLE_APPS_SCRIPT_URL nas variáveis de ambiente da Vercel.'
+      'Integração com a planilha ainda não configurada. Defina GOOGLE_APPS_SCRIPT_URL nas variáveis de ambiente da Vercel e faça Redeploy.'
+    );
+  }
+
+  if (!url.startsWith('https://')) {
+    throw createHttpError(
+      500,
+      'A variável GOOGLE_APPS_SCRIPT_URL está inválida: precisa começar com https://'
+    );
+  }
+
+  if (/\/dev(\?.*)?$/i.test(url)) {
+    throw createHttpError(
+      502,
+      "A variável GOOGLE_APPS_SCRIPT_URL está usando a URL de teste (/dev). Implante o App da Web no Apps Script e use a URL terminada em /exec."
     );
   }
 
@@ -37,29 +163,34 @@ async function callAppsScript(payload) {
   const timeout = setTimeout(() => controller.abort(), 15000);
 
   try {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
+    const response = await fetchFollowingAppsScriptRedirects(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+          Accept: 'application/json, text/plain, */*'
+        },
+        body: JSON.stringify({
+          ...payload,
+          secret: (process.env.APPS_SCRIPT_SECRET || '').trim()
+        })
       },
-      redirect: 'follow',
-      signal: controller.signal,
-      body: JSON.stringify({
-        ...payload,
-        secret: process.env.APPS_SCRIPT_SECRET || ''
-      })
-    });
+      controller.signal
+    );
 
     const rawText = await response.text();
     let data;
     try {
       data = JSON.parse(rawText);
     } catch {
-      const looksLikeHtml = rawText.trim().startsWith('<');
+      const trimmed = rawText.trim();
+      const looksLikeHtml =
+        trimmed.startsWith('<') || trimmed.toLowerCase().includes('<html');
       throw createHttpError(
         502,
         looksLikeHtml
-          ? "Não foi possível ler a planilha: o Apps Script retornou uma página HTML. Verifique se a implantação está publicada para 'Qualquer pessoa' e se a URL termina em /exec."
+          ? diagnoseHtmlResponse(rawText, response.url, response.status, url)
           : 'Resposta inválida da API da planilha.'
       );
     }
@@ -86,6 +217,87 @@ async function callAppsScript(payload) {
     );
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+export async function diagnoseAppsScriptConnection() {
+  const url = normalizeAppsScriptUrl();
+  const secretConfigured = Boolean((process.env.APPS_SCRIPT_SECRET || '').trim());
+  const mockEnabled = process.env.USE_LOCAL_MOCK === 'true';
+
+  const checks = {
+    modoMock: mockEnabled,
+    urlConfigurada: Boolean(url),
+    urlFormatoHttps: url.startsWith('https://'),
+    terminaEmExec: /\/exec(\?.*)?$/i.test(url),
+    secretConfigurado: secretConfigured,
+    doGetOk: false,
+    doPostOk: false
+  };
+
+  if (mockEnabled) {
+    return {
+      ok: true,
+      checks,
+      message: 'Modo mock local ativo (USE_LOCAL_MOCK=true).'
+    };
+  }
+
+  if (!checks.urlConfigurada || !checks.urlFormatoHttps || !checks.terminaEmExec) {
+    return {
+      ok: false,
+      checks,
+      error: !checks.urlConfigurada
+        ? 'GOOGLE_APPS_SCRIPT_URL não está definida.'
+        : !checks.terminaEmExec
+        ? 'GOOGLE_APPS_SCRIPT_URL precisa terminar em /exec.'
+        : 'GOOGLE_APPS_SCRIPT_URL inválida.'
+    };
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const getResp = await fetchFollowingAppsScriptRedirects(
+      url,
+      { method: 'GET', headers: { Accept: 'application/json' } },
+      controller.signal
+    );
+    const getText = await getResp.text();
+    try {
+      const getData = JSON.parse(getText);
+      checks.doGetOk = Boolean(getData?.ok);
+    } catch {
+      return {
+        ok: false,
+        checks,
+        error: diagnoseHtmlResponse(getText, getResp.url, getResp.status, url)
+      };
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      checks,
+      error: err.message || 'Erro ao testar GET no Apps Script.'
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  try {
+    await fetchNumberStatuses();
+    checks.doPostOk = true;
+    return {
+      ok: true,
+      checks,
+      message: 'Comunicação com a planilha Google Sheets funcionando normalmente.'
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      checks,
+      error: err.message
+    };
   }
 }
 

@@ -49,6 +49,17 @@ Aplicativo web responsivo para rifa solidária de **01 a 1000**, com **Google Sh
 
 ---
 
+### Solução de problemas: "o Apps Script retornou uma página HTML"
+
+Se aparecer erro de HTML ao acessar a planilha, abra `https://seu-app.vercel.app/api/health` para ver o diagnóstico exato e confira os 4 pontos abaixo:
+
+1. **Acesso na implantação do Apps Script:** em **Implantar → Gerenciar implantações → Editar**, o campo **Quem pode acessar** precisa estar exatamente como **`Qualquer pessoa`** (não use *"Qualquer pessoa com Conta do Google"* nem *"Apenas eu"*). Se você usa conta Google Workspace corporativa/escolar que bloqueia acesso anônimo, crie a planilha em uma conta `@gmail.com` pessoal.
+2. **Nova versão publicada:** sempre que editar o `Code.gs`, é obrigatório ir em **Implantar → Gerenciar implantações → Editar (lápis) → Versão: Nova versão → Implantar**. Apenas salvar com `Ctrl+S` não atualiza a URL `/exec`.
+3. **Permissões autorizadas:** execute a função `setupSheet` pelo menos uma vez no editor do Apps Script e aceite as permissões da sua conta Google.
+4. **URL `/exec` e Redeploy na Vercel:** confira se `GOOGLE_APPS_SCRIPT_URL` termina com `/exec` (nunca `/dev`) e se você clicou em **Redeploy** na Vercel após salvar ou alterar as variáveis de ambiente.
+
+---
+
 ## Passo 3: Como confirmar pagamentos na planilha
 
 1. Quando o comprador finaliza a reserva, uma linha aparece na aba `Reservas` com `status = reservado`.

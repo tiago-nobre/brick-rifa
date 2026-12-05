@@ -10,6 +10,7 @@ if (typeof print !== 'function') {
 
 const { default: numerosHandler } = await import('../api/numeros.js');
 const { default: reservasHandler } = await import('../api/reservas.js');
+const { default: healthHandler } = await import('../api/health.js');
 
 function createMockRes() {
   const res = {
@@ -117,4 +118,14 @@ function assert(cond, msg) {
   print('✓ GET /api/numeros mantém privacidade após gravação');
 }
 
-print('\nTodos os 5 testes de integração da API passaram com sucesso!');
+// 6. GET /api/health funciona sem vazar segredos
+{
+  const res = createMockRes();
+  await healthHandler({ method: 'GET' }, res);
+  assert(res.statusCode === 200, 'GET /api/health retorna 200 em modo mock');
+  assert(res.body.ok === true, 'health ok=true');
+  assert(res.body.checks.modoMock === true, 'reporta checks');
+  print('✓ GET /api/health retorna diagnóstico seguro');
+}
+
+print('\nTodos os 6 testes de integração da API passaram com sucesso!');
