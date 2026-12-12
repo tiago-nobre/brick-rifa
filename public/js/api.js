@@ -77,3 +77,21 @@ export async function submitReservation({ nome, contato, numeros }) {
 
   return data;
 }
+
+export async function fetchReservationStatus(idReserva) {
+  const response = await fetch(
+    `/api/reservas?id=${encodeURIComponent(idReserva)}`,
+    {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/json'
+      }
+    }
+  );
+  const data = await response.json();
+  if (!response.ok || !data?.ok) {
+    throw new Error(data?.error || 'Não foi possível consultar a reserva.');
+  }
+  return data;
+}

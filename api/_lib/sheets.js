@@ -2,7 +2,9 @@ import { RIFA_CONFIG } from './config.js';
 import {
   deriveNumberStatuses,
   formatDateTimeBR,
-  formatNumberList
+  formatNumberList,
+  isReservationActive,
+  parseNumbersList
 } from '../../public/js/domain.js';
 
 // Armazenamento em memória usado apenas quando USE_LOCAL_MOCK=true
@@ -451,5 +453,210 @@ export async function createSheetReservation({ nome, contato, numeros }) {
       vendidos: paid.length
     },
     updatedAt: result.updatedAt || new Date().toISOString()
+  };
+}
+
+export async function listPendingReservations() {
+  if (process.env.USE_LOCAL_MOCK === 'true') {
+    const nowMs = Date.now();
+    const minNum = RIFA_CONFIG.numeroInicial;
+    const maxNum = RIFA_CONFIG.numeroFinal;
+    const expHours = RIFA_CONFIG.expiracaoHoras;
+
+    const reservations = [];
+    for (let i = mockRows.length - 1; i >= 0; i -= 1) {
+      const row = mockRows[i];
+      if (String(row.status || '').toLowerCase() !== 'reservado') continue;
+      if (!isReservationActive(row, nowMs, expHours)) {
+        row.status = 'expirado';
+        continue;
+      }
+      const nums = parseNumbersList(row.numeros, minNum, maxNum);
+      reservations.push({
+        idReserva: row.id_reserva,
+        dataHoraTexto: formatDateTimeBR(row.data_hora),
+        nome: row.nome,
+        contato: row.contato,
+        numeros: nums,
+        numerosTexto: formatNumberList(nums),
+        quantidade: row.quantidade || nums.length,
+        valorTotal: row.valor_total || nums.length * RIFA_CONFIG.valorPorNumero,
+        status: 'reservado'
+      });
+    }
+
+    return {
+      reservations,
+      updatedAt: new Date(nowMs).toISOString()
+    };
+  }
+
+  const result = await callAppsScript({
+    action: 'listPendingReservations',
+    minNumber: RIFA_CONFIG.numeroInicial,
+    maxNumber: RIFA_CONFIG.numeroFinal,
+    expirationHours: RIFA_CONFIG.expiracaoHoras
+  });
+
+  if (!result.ok) {
+    throw createHttpError(
+      502,
+      result.error || 'Não foi possível listar as reservas pendentes na planilha.'
+    );
+  }
+
+  return {
+    reservations: Array.isArray(result.reservations) ? result.reservations : [],
+    updatedAt: result.updatedAt || new Date().toISOString()
+  };
+}
+
+export async function updateReservationStatus(idReserva, nextStatus) {
+  const normalizedId = String(idReserva || '').trim().toUpperCase();
+  const normalizedStatus = String(nextStatus || '').trim().toLowerCase();
+
+  if (!normalizedId) {
+    throw createHttpError(400, 'Informe o ID da reserva.', { code: 'VALIDATION_ERROR' });
+  }
+  if (normalizedStatus !== 'pago' && normalizedStatus !== 'cancelado') {
+    throw createHttpError(400, 'Status inválido. Use "pago" ou "cancelado".', {
+      code: 'VALIDATION_ERROR'
+    });
+  }
+
+  if (process.env.USE_LOCAL_MOCK === 'true') {
+    const now = new Date();
+    const row = [...mockRows]
+      .reverse()
+      .find((item) => String(item.id_reserva || '').trim().toUpperCase() === normalizedId);
+
+    if (!row) {
+      throw createHttpError(404, `Reserva ${normalizedId} não encontrada.`, {
+        code: 'NOT_FOUND'
+      });
+    }
+
+    const previousStatus = String(row.status || '').trim().toLowerCase();
+    const alreadyUpdated = previousStatus === normalizedStatus;
+
+    if (!alreadyUpdated) {
+      row.status = normalizedStatus;
+      if (normalizedStatus === 'pago' && !row.data_pagamento) {
+        row.data_pagamento = formatDateTimeBR(now.getTime());
+      }
+    }
+
+    const updated = deriveNumberStatuses(mockRows, RIFA_CONFIG, now.getTime());
+    const nums = parseNumbersList(
+      row.numeros,
+      RIFA_CONFIG.numeroInicial,
+      RIFA_CONFIG.numeroFinal
+    );
+
+    return {
+      alreadyUpdated,
+      previousStatus,
+      reservation: {
+        idReserva: row.id_reserva,
+        nome: row.nome,
+        contato: row.contato,
+        numeros: nums,
+        numerosTexto: formatNumberList(nums),
+        quantidade: row.quantidade || nums.length,
+        valorTotal: row.valor_total || nums.length * RIFA_CONFIG.valorPorNumero,
+        status: row.status,
+        dataPagamentoTexto: row.data_pagamento || ''
+      },
+      reserved: updated.reserved,
+      paid: updated.paid,
+      counts: updated.counts,
+      updatedAt: now.toISOString()
+    };
+  }
+
+  const result = await callAppsScript({
+    action: 'updateReservationStatus',
+    idReserva: normalizedId,
+    nextStatus: normalizedStatus,
+    minNumber: RIFA_CONFIG.numeroInicial,
+    maxNumber: RIFA_CONFIG.numeroFinal,
+    expirationHours: RIFA_CONFIG.expiracaoHoras
+  });
+
+  if (!result.ok) {
+    const statusCode =
+      result.code === 'NOT_FOUND' ? 404 : result.code === 'VALIDATION_ERROR' ? 400 : 502;
+    throw createHttpError(
+      statusCode,
+      result.error || 'Não foi possível atualizar o status da reserva na planilha.',
+      { code: result.code || 'SERVER_ERROR' }
+    );
+  }
+
+  const total = RIFA_CONFIG.numeroFinal - RIFA_CONFIG.numeroInicial + 1;
+  const reserved = Array.isArray(result.reserved) ? result.reserved : [];
+  const paid = Array.isArray(result.paid) ? result.paid : [];
+
+  return {
+    alreadyUpdated: Boolean(result.alreadyUpdated),
+    previousStatus: result.previousStatus,
+    reservation: result.reservation,
+    reserved,
+    paid,
+    counts: {
+      total,
+      disponiveis: total - reserved.length - paid.length,
+      reservados: reserved.length,
+      vendidos: paid.length
+    },
+    updatedAt: result.updatedAt || new Date().toISOString()
+  };
+}
+
+export async function getReservationStatusById(idReserva) {
+  const normalizedId = String(idReserva || '').trim().toUpperCase();
+  if (!normalizedId) {
+    throw createHttpError(400, 'Informe o ID da reserva.', { code: 'VALIDATION_ERROR' });
+  }
+
+  if (process.env.USE_LOCAL_MOCK === 'true') {
+    const nowMs = Date.now();
+    const row = [...mockRows]
+      .reverse()
+      .find((item) => String(item.id_reserva || '').trim().toUpperCase() === normalizedId);
+
+    if (!row) {
+      throw createHttpError(404, 'Reserva não encontrada.', { code: 'NOT_FOUND' });
+    }
+
+    let status = String(row.status || '').trim().toLowerCase();
+    if (status === 'reservado' && !isReservationActive(row, nowMs, RIFA_CONFIG.expiracaoHoras)) {
+      status = 'expirado';
+    }
+
+    return {
+      idReserva: row.id_reserva,
+      status,
+      dataPagamento: row.data_pagamento || ''
+    };
+  }
+
+  const result = await callAppsScript({
+    action: 'getReservationStatus',
+    idReserva: normalizedId,
+    expirationHours: RIFA_CONFIG.expiracaoHoras
+  });
+
+  if (!result.ok) {
+    throw createHttpError(
+      result.code === 'NOT_FOUND' ? 404 : 502,
+      result.error || 'Não foi possível consultar a reserva.'
+    );
+  }
+
+  return {
+    idReserva: result.idReserva,
+    status: result.status,
+    dataPagamento: result.dataPagamento || ''
   };
 }

@@ -288,10 +288,171 @@ export function buildWhatsAppMessage(reservation, config) {
   return lines.join('\n');
 }
 
-export function buildWhatsAppUrl(reservation, config) {
+export function buildWhatsAppUrl(reservation, config, adminTarget = null) {
   const message = buildWhatsAppMessage(reservation, config);
-  const phone = `${config.whatsapp.codigoPais}${normalizePhoneDigits(
-    config.whatsapp.numero
-  )}`;
+  const codigoPais = adminTarget?.whatsappCodigoPais || config.whatsapp.codigoPais;
+  const numero = adminTarget?.whatsappNumero || config.whatsapp.numero;
+  const phone = `${codigoPais}${normalizePhoneDigits(numero)}`;
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+}
+
+export function getAdminWhatsAppPhones(config) {
+  const admins = Array.isArray(config?.administradores) ? config.administradores : [];
+  const phones = admins
+    .map((adm) => {
+      const cc = adm.whatsappCodigoPais || config?.whatsapp?.codigoPais || '55';
+      const num = normalizePhoneDigits(adm.whatsappNumero);
+      return num ? `${cc}${num}` : '';
+    })
+    .filter(Boolean);
+
+  if (phones.length > 0) return Array.from(new Set(phones));
+
+  const fallback = `${config?.whatsapp?.codigoPais || '55'}${normalizePhoneDigits(
+    config?.whatsapp?.numero
+  )}`;
+  return fallback ? [fallback] : [];
+}
+
+export function buildAdminNotificationMessage(reservation, config) {
+  const numerosOrdenados = formatNumberList(reservation.numeros || []);
+  const valorFormatado = formatCurrencyBRL(reservation.valorTotal);
+  const contatoFormatado = formatPhoneBR(reservation.contato);
+  const dataHoraTexto =
+    reservation.dataHoraTexto || formatDateTimeBR(reservation.dataHoraIso);
+
+  return [
+    `🧱 Nova reserva na ${config.tituloCabecalho} (${config.appName})`,
+    '',
+    `ID da reserva: ${reservation.idReserva}`,
+    `Nome: ${reservation.nome}`,
+    `Contato: ${contatoFormatado}`,
+    `Números selecionados: ${numerosOrdenados}`,
+    `Quantidade: ${reservation.quantidade} | Valor: ${valorFormatado}`,
+    `Data/hora: ${dataHoraTexto}`,
+    '',
+    'Lembrete: após conferir o Pix, lembre-se de alterar o status na planilha ou confirmar como PAGO via bot do Telegram.'
+  ].join('\n');
+}
+
+function formatTlvField(tag, value) {
+  const str = String(value ?? '');
+  const len = String(str.length).padStart(2, '0');
+  return `${tag}${len}${str}`;
+}
+
+export function normalizePixAscii(value, maxLength = 25) {
+  const ascii = String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7E]/g, '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  if (!ascii) return '';
+  return maxLength > 0 ? ascii.slice(0, maxLength).trim() : ascii;
+}
+
+export function sanitizePixKey(chave, tipoChave = '') {
+  const raw = String(chave ?? '').trim();
+  if (!raw) return '';
+  const tipo = String(tipoChave ?? '').trim().toUpperCase();
+  if (tipo === 'CPF' || tipo === 'CNPJ') {
+    return raw.replace(/\D/g, '');
+  }
+  if (tipo === 'TELEFONE' || tipo === 'PHONE' || tipo === 'CELULAR') {
+    const digits = raw.replace(/\D/g, '');
+    if (!digits) return '';
+    if (raw.startsWith('+')) return `+${digits}`;
+    if (digits.length === 10 || digits.length === 11) return `+55${digits}`;
+    if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55')) {
+      return `+${digits}`;
+    }
+    return `+${digits}`;
+  }
+  return raw;
+}
+
+export function sanitizePixTxid(txid) {
+  const cleaned = String(txid ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Za-z0-9]/g, '')
+    .slice(0, 25);
+  return cleaned || '***';
+}
+
+export function computeCrc16Ccitt(payload) {
+  const str = String(payload ?? '');
+  let crc = 0xffff;
+  for (let i = 0; i < str.length; i += 1) {
+    crc ^= (str.charCodeAt(i) & 0xff) << 8;
+    for (let bit = 0; bit < 8; bit += 1) {
+      if ((crc & 0x8000) !== 0) {
+        crc = ((crc << 1) ^ 0x1021) & 0xffff;
+      } else {
+        crc = (crc << 1) & 0xffff;
+      }
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
+/**
+ * Gera o código BR Code EMV (Pix Copia e Cola) estático conforme padrão do Banco Central.
+ */
+export function buildPixCopyPastePayload({
+  chave,
+  tipoChave = '',
+  beneficiario = '',
+  cidade = 'BRASIL',
+  valor = 0,
+  txid = '',
+  descricao = ''
+} = {}) {
+  const pixKey = sanitizePixKey(chave, tipoChave);
+  if (!pixKey) return '';
+
+  const guiField = formatTlvField('00', 'br.gov.bcb.pix');
+  const keyField = formatTlvField('01', pixKey);
+  const maxDescLen = Math.max(0, 99 - guiField.length - keyField.length - 4);
+  const cleanDesc = maxDescLen > 0 ? normalizePixAscii(descricao, maxDescLen) : '';
+  const descField = cleanDesc ? formatTlvField('02', cleanDesc) : '';
+
+  const merchantAccountInfo = formatTlvField('26', `${guiField}${keyField}${descField}`);
+  const merchantName = normalizePixAscii(beneficiario, 25) || 'RECEBEDOR';
+  const merchantCity = normalizePixAscii(cidade, 15) || 'BRASIL';
+  const referenceLabel = sanitizePixTxid(txid);
+  const amountNum = Number(valor);
+
+  const segments = [
+    formatTlvField('00', '01'),
+    merchantAccountInfo,
+    formatTlvField('52', '0000'),
+    formatTlvField('53', '986')
+  ];
+
+  if (Number.isFinite(amountNum) && amountNum > 0) {
+    segments.push(formatTlvField('54', amountNum.toFixed(2)));
+  }
+
+  segments.push(
+    formatTlvField('58', 'BR'),
+    formatTlvField('59', merchantName),
+    formatTlvField('60', merchantCity),
+    formatTlvField('62', formatTlvField('05', referenceLabel))
+  );
+
+  const payloadWithoutCrc = `${segments.join('')}6304`;
+  return `${payloadWithoutCrc}${computeCrc16Ccitt(payloadWithoutCrc)}`;
+}
+
+export function buildPixCopyPasteForReservation(reservation, config) {
+  return buildPixCopyPastePayload({
+    chave: config?.pix?.chave,
+    tipoChave: config?.pix?.tipoChave,
+    beneficiario: config?.pix?.beneficiario,
+    cidade: config?.pix?.cidade || 'BRASIL',
+    valor: reservation?.valorTotal,
+    txid: reservation?.idReserva
+  });
 }

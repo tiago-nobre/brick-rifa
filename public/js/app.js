@@ -1,6 +1,11 @@
 import { RIFA_CONFIG } from '../config/rifa.config.js';
-import { fetchNumbersStatus, submitReservation } from './api.js';
 import {
+  fetchNumbersStatus,
+  fetchReservationStatus,
+  submitReservation
+} from './api.js';
+import {
+  buildPixCopyPasteForReservation,
   buildWhatsAppUrl,
   formatCurrencyBRL,
   formatDateTimeBR,
@@ -14,7 +19,8 @@ import {
 
 const STORAGE_KEY = 'brick_rifa_active_reservation_v1';
 const PAGE_SIZE = 100;
-const REFRESH_INTERVAL_MS = 30000;
+const REFRESH_INTERVAL_MS = 10000;
+const RESERVATION_STATUS_POLL_MS = 8000;
 
 const state = {
   step: 1,
@@ -29,7 +35,9 @@ const state = {
   lastUpdatedIso: null,
   activeReservation: null,
   countdownTimerId: null,
-  pollTimerId: null
+  pollTimerId: null,
+  reservationPollTimerId: null,
+  popupCloseTimerId: null
 };
 
 const el = {};
@@ -93,6 +101,7 @@ function cacheElements() {
   el.submitBtnText = document.getElementById('submit-btn-text');
 
   el.confirmId = document.getElementById('confirm-id');
+  el.confirmStatusBadge = document.getElementById('confirm-status-badge');
   el.countdownBox = document.getElementById('countdown-box');
   el.countdownTimer = document.getElementById('countdown-timer');
   el.countdownDeadline = document.getElementById('countdown-deadline');
@@ -110,6 +119,17 @@ function cacheElements() {
   el.confirmOrientationText = document.getElementById('confirm-orientation-text');
   el.confirmManualNote = document.getElementById('confirm-manual-note');
   el.newReservationBtn = document.getElementById('new-reservation-btn');
+
+  el.popupModal = document.getElementById('reservation-popup-modal');
+  el.popupTitle = document.getElementById('popup-title');
+  el.popupSubtitle = document.getElementById('popup-subtitle');
+  el.popupReservationId = document.getElementById('popup-reservation-id');
+  el.popupBuyerName = document.getElementById('popup-buyer-name');
+  el.popupNumbersList = document.getElementById('popup-numbers-list');
+  el.popupTotalValue = document.getElementById('popup-total-value');
+  el.popupPhotoMessage = document.getElementById('popup-photo-message');
+  el.popupOkBtn = document.getElementById('popup-ok-btn');
+  el.popupOkLabel = document.getElementById('popup-ok-label');
 }
 
 function applyStaticConfig() {
@@ -134,6 +154,10 @@ function applyStaticConfig() {
   el.whatsappBtnLabel.textContent = RIFA_CONFIG.textos.botaoWhatsApp;
   el.confirmOrientationText.textContent = RIFA_CONFIG.textos.orientacaoConfirmacao;
   el.confirmManualNote.textContent = RIFA_CONFIG.textos.notaConfirmacaoManual;
+  el.popupTitle.textContent = RIFA_CONFIG.textos.popupTitulo;
+  el.popupSubtitle.textContent = RIFA_CONFIG.textos.popupSubtitulo;
+  el.popupPhotoMessage.textContent = RIFA_CONFIG.textos.popupMensagemFoto;
+  el.popupOkLabel.textContent = RIFA_CONFIG.textos.popupBotaoOk;
 
   el.randomQtyInput.max = String(RIFA_CONFIG.numeroFinal);
   el.jumpNumberInput.min = String(RIFA_CONFIG.numeroInicial);
@@ -170,8 +194,14 @@ function setStep(nextStep) {
 
   el.stepperItems.forEach((item) => {
     const stepVal = Number(item.dataset.step);
-    item.classList.toggle('is-active', stepVal === nextStep);
+    const isActive = stepVal === nextStep;
+    item.classList.toggle('is-active', isActive);
     item.classList.toggle('is-done', stepVal < nextStep);
+    if (isActive) {
+      item.setAttribute('aria-current', 'step');
+    } else {
+      item.removeAttribute('aria-current');
+    }
   });
 
   if (nextStep === 2) {
@@ -183,6 +213,7 @@ function setStep(nextStep) {
   if (nextStep !== 3) {
     el.pixPaymentMount.innerHTML = '';
     stopCountdown();
+    stopReservationStatusPolling();
   }
 
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -699,6 +730,7 @@ async function handleFormSubmit(event) {
 
     renderConfirmationStep(state.activeReservation);
     setStep(3);
+    openReservationPopup(state.activeReservation);
   } catch (err) {
     if (err.code === 'NUMBERS_UNAVAILABLE') {
       if (err.reserved || err.paid) {
@@ -738,34 +770,88 @@ async function handleFormSubmit(event) {
   }
 }
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function renderPixSection(reservation) {
   const totalFormatted = formatCurrencyBRL(reservation.valorTotal);
+  const pixCopiaECola = buildPixCopyPasteForReservation(reservation, RIFA_CONFIG);
+  const copyPasteBtnLabel =
+    RIFA_CONFIG.textos.botaoCopiarPixCopiaECola || 'Copiar Pix Copia e Cola';
+  const copyPasteDoneLabel =
+    RIFA_CONFIG.textos.botaoPixCopiaEColaCopiado || 'Pix Copia e Cola copiado!';
 
   el.pixPaymentMount.innerHTML = `
     <div class="pix-card">
       <div class="pix-header">
         <h3 class="pix-title">Pagamento via Pix</h3>
-        <strong class="pix-amount">${totalFormatted}</strong>
+        <strong class="pix-amount">${escapeHtml(totalFormatted)}</strong>
       </div>
+
+      ${
+        pixCopiaECola
+          ? `
+        <div class="pix-copia-cola-box">
+          <div class="pix-copia-cola-head">
+            <span class="pix-key-label">Pix Copia e Cola</span>
+            <span class="pix-auto-badge">Valor preenchido automaticamente</span>
+          </div>
+          <code id="pix-copia-cola-code" class="pix-copia-cola-code">${escapeHtml(
+            pixCopiaECola
+          )}</code>
+          <button type="button" id="copy-pix-copia-cola-btn" class="btn btn-primary btn-block">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="2" />
+            </svg>
+            <span id="copy-pix-copia-cola-label">${escapeHtml(copyPasteBtnLabel)}</span>
+          </button>
+        </div>
+      `
+          : ''
+      }
+
       <div class="pix-key-box">
         <div class="pix-key-meta">
-          <span class="pix-key-label">Chave Pix (${RIFA_CONFIG.pix.tipoChave})</span>
-          <strong class="pix-key-value">${RIFA_CONFIG.pix.chave}</strong>
+          <span class="pix-key-label">Ou chave Pix (${escapeHtml(
+            RIFA_CONFIG.pix.tipoChave
+          )})</span>
+          <strong class="pix-key-value">${escapeHtml(RIFA_CONFIG.pix.chave)}</strong>
         </div>
-        <button type="button" id="copy-pix-btn" class="btn btn-primary btn-sm">
+        <button type="button" id="copy-pix-btn" class="btn btn-ghost btn-sm">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="2" />
           </svg>
-          <span id="copy-pix-label">${RIFA_CONFIG.textos.botaoCopiarPix}</span>
+          <span id="copy-pix-label">${escapeHtml(
+            RIFA_CONFIG.textos.botaoCopiarPix
+          )}</span>
         </button>
       </div>
       <p class="pix-beneficiary">
-        <strong>Beneficiário:</strong> ${RIFA_CONFIG.pix.beneficiario}
+        <strong>Beneficiário:</strong> ${escapeHtml(RIFA_CONFIG.pix.beneficiario)}
       </p>
-      <p class="pix-instruction">${RIFA_CONFIG.pix.instrucao}</p>
+      <p class="pix-instruction">${escapeHtml(RIFA_CONFIG.pix.instrucao)}</p>
     </div>
   `;
+
+  const copyPasteBtn = document.getElementById('copy-pix-copia-cola-btn');
+  const copyPasteLabel = document.getElementById('copy-pix-copia-cola-label');
+  if (copyPasteBtn && copyPasteLabel && pixCopiaECola) {
+    copyPasteBtn.addEventListener('click', async () => {
+      await copyTextToClipboard(pixCopiaECola);
+      copyPasteLabel.textContent = copyPasteDoneLabel;
+      setTimeout(() => {
+        copyPasteLabel.textContent = copyPasteBtnLabel;
+      }, 2500);
+    });
+  }
 
   const copyBtn = document.getElementById('copy-pix-btn');
   const copyLabel = document.getElementById('copy-pix-label');
@@ -830,6 +916,126 @@ function startCountdown(expiresAtIso) {
   state.countdownTimerId = setInterval(tick, 1000);
 }
 
+function stopReservationStatusPolling() {
+  if (state.reservationPollTimerId) {
+    clearInterval(state.reservationPollTimerId);
+    state.reservationPollTimerId = null;
+  }
+}
+
+function updateConfirmStatusBadge(status, dataPagamento = '') {
+  if (!el.confirmStatusBadge) return;
+  const normalized = String(status || 'reservado').toLowerCase();
+
+  el.confirmStatusBadge.classList.remove('is-pending', 'is-paid', 'is-cancelled');
+  if (normalized === 'pago') {
+    el.confirmStatusBadge.classList.add('is-paid');
+    el.confirmStatusBadge.textContent = dataPagamento
+      ? `✅ Pagamento confirmado em ${dataPagamento}!`
+      : '✅ Pagamento confirmado! Seus números estão garantidos.';
+    stopCountdown();
+    el.countdownBox.classList.remove('is-expired');
+    el.countdownTimer.textContent = 'Pago';
+    el.countdownDeadline.textContent =
+      'Pagamento confirmado pelo administrador na planilha.';
+  } else if (normalized === 'cancelado' || normalized === 'expirado') {
+    el.confirmStatusBadge.classList.add('is-cancelled');
+    el.confirmStatusBadge.textContent =
+      normalized === 'cancelado'
+        ? '❌ Reserva cancelada pelo administrador.'
+        : '⌛ Reserva expirada após 2 horas.';
+    stopCountdown();
+  } else {
+    el.confirmStatusBadge.classList.add('is-pending');
+    el.confirmStatusBadge.textContent = '⏳ Aguardando confirmação do pagamento';
+  }
+}
+
+async function pollActiveReservationStatus() {
+  const active = state.activeReservation;
+  if (
+    state.step !== 3 ||
+    !active?.idReserva ||
+    document.visibilityState !== 'visible'
+  ) {
+    return;
+  }
+  try {
+    const res = await fetchReservationStatus(active.idReserva);
+    if (res?.status && res.status !== active.status) {
+      active.status = res.status;
+      active.dataPagamento = res.dataPagamento || '';
+      try {
+        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(active));
+      } catch {
+        // Ignora
+      }
+      updateConfirmStatusBadge(res.status, res.dataPagamento);
+      if (res.status !== 'reservado') {
+        stopReservationStatusPolling();
+        loadNumbers({ showSkeleton: false });
+      }
+    }
+  } catch {
+    // Silencioso para não incomodar o usuário durante polling em segundo plano
+  }
+}
+
+function startReservationStatusPolling() {
+  stopReservationStatusPolling();
+  if (!state.activeReservation?.idReserva) return;
+  if (String(state.activeReservation.status || '').toLowerCase() !== 'reservado') {
+    return;
+  }
+  state.reservationPollTimerId = setInterval(
+    pollActiveReservationStatus,
+    RESERVATION_STATUS_POLL_MS
+  );
+}
+
+function openReservationPopup(reservation) {
+  if (!el.popupModal || !reservation) return;
+  if (state.popupCloseTimerId) {
+    clearTimeout(state.popupCloseTimerId);
+    state.popupCloseTimerId = null;
+  }
+
+  el.popupReservationId.textContent = reservation.idReserva;
+  el.popupBuyerName.textContent = reservation.nome;
+  el.popupTotalValue.textContent = formatCurrencyBRL(reservation.valorTotal);
+
+  const nums = [...(reservation.numeros || [])]
+    .map(Number)
+    .filter((n) => Number.isInteger(n))
+    .sort((a, b) => a - b);
+
+  const frag = document.createDocumentFragment();
+  for (const num of nums) {
+    const pill = document.createElement('span');
+    pill.className = 'popup-number-pill';
+    pill.textContent = formatRaffleNumber(num);
+    frag.appendChild(pill);
+  }
+  el.popupNumbersList.innerHTML = '';
+  el.popupNumbersList.appendChild(frag);
+
+  el.popupModal.classList.remove('is-hidden', 'is-closing');
+  document.body.classList.add('has-popup-open');
+  el.popupOkBtn.focus();
+}
+
+function closeReservationPopup() {
+  if (!el.popupModal || el.popupModal.classList.contains('is-hidden')) return;
+  el.popupModal.classList.add('is-closing');
+  document.body.classList.remove('has-popup-open');
+
+  state.popupCloseTimerId = setTimeout(() => {
+    el.popupModal.classList.add('is-hidden');
+    el.popupModal.classList.remove('is-closing');
+    state.popupCloseTimerId = null;
+  }, 190);
+}
+
 function renderConfirmationStep(reservation) {
   el.confirmId.textContent = reservation.idReserva;
   el.confirmIdDetail.textContent = reservation.idReserva;
@@ -843,8 +1049,11 @@ function renderConfirmationStep(reservation) {
 
   renderPixSection(reservation);
   startCountdown(reservation.expiresAtIso);
+  updateConfirmStatusBadge(reservation.status, reservation.dataPagamento);
+  startReservationStatusPolling();
 
   el.whatsappBtn.href = buildWhatsAppUrl(reservation, RIFA_CONFIG);
+  el.whatsappBtnLabel.textContent = RIFA_CONFIG.textos.botaoWhatsApp;
 }
 
 function restoreSavedReservationIfValid() {
@@ -976,10 +1185,24 @@ function bindEvents() {
 
   el.buyerForm.addEventListener('submit', handleFormSubmit);
   el.newReservationBtn.addEventListener('click', handleNewReservation);
+  el.popupOkBtn.addEventListener('click', closeReservationPopup);
+  document.addEventListener('keydown', (event) => {
+    if (
+      event.key === 'Escape' &&
+      el.popupModal &&
+      !el.popupModal.classList.contains('is-hidden')
+    ) {
+      closeReservationPopup();
+    }
+  });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && state.step === 1) {
-      loadNumbers({ showSkeleton: false });
+    if (document.visibilityState === 'visible') {
+      if (state.step === 1) {
+        loadNumbers({ showSkeleton: false });
+      } else if (state.step === 3) {
+        pollActiveReservationStatus();
+      }
     }
   });
 

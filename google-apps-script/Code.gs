@@ -128,6 +128,15 @@ function doPost(e) {
     if (action === 'createReservation') {
       return handleCreateReservation_(payload);
     }
+    if (action === 'listPendingReservations') {
+      return handleListPendingReservations_(payload);
+    }
+    if (action === 'updateReservationStatus') {
+      return handleUpdateReservationStatus_(payload);
+    }
+    if (action === 'getReservationStatus') {
+      return handleGetReservationStatus_(payload);
+    }
 
     return jsonResponse_({
       ok: false,
@@ -289,6 +298,220 @@ function handleCreateReservation_(payload) {
         status: 'reservado'
       },
       reserved: updatedReserved,
+      paid: snapshot.paid,
+      updatedAt: now.toISOString()
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleGetReservationStatus_(payload) {
+  var idReserva = String(payload.idReserva || '').trim().toUpperCase();
+  if (!idReserva) {
+    return jsonResponse_({
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      error: 'Informe o idReserva.'
+    });
+  }
+
+  var expirationHours = Number(payload.expirationHours) || DEFAULT_EXPIRATION_HOURS;
+  var sheet = getOrCreateSheet_();
+  var lastRow = sheet.getLastRow();
+  if (lastRow <= 1) {
+    return jsonResponse_({ ok: false, code: 'NOT_FOUND', error: 'Reserva não encontrada.' });
+  }
+
+  var nowMs = new Date().getTime();
+  var expirationMs = expirationHours * 60 * 60 * 1000;
+  var values = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
+
+  for (var i = values.length - 1; i >= 0; i--) {
+    var row = values[i];
+    if (String(row[0] || '').trim().toUpperCase() !== idReserva) continue;
+
+    var status = String(row[7] || '').trim().toLowerCase();
+    if (status === 'reservado') {
+      var createdMs = parseSheetDateMs_(row[1]);
+      if (isNaN(createdMs) || nowMs >= createdMs + expirationMs) {
+        status = 'expirado';
+      }
+    }
+
+    var dataPagamentoTexto = '';
+    if (row[8]) {
+      dataPagamentoTexto = Object.prototype.toString.call(row[8]) === '[object Date]'
+        ? Utilities.formatDate(row[8], TIMEZONE, 'dd/MM/yyyy HH:mm:ss')
+        : String(row[8]);
+    }
+
+    return jsonResponse_({
+      ok: true,
+      idReserva: String(row[0]),
+      status: status,
+      dataPagamento: dataPagamentoTexto
+    });
+  }
+
+  return jsonResponse_({ ok: false, code: 'NOT_FOUND', error: 'Reserva não encontrada.' });
+}
+
+function handleListPendingReservations_(payload) {
+  var minNum = Number(payload.minNumber) || DEFAULT_MIN_NUMBER;
+  var maxNum = Number(payload.maxNumber) || DEFAULT_MAX_NUMBER;
+  var expirationHours = Number(payload.expirationHours) || DEFAULT_EXPIRATION_HOURS;
+
+  var sheet = getOrCreateSheet_();
+  var now = new Date();
+  var lock = LockService.getScriptLock();
+  var hasLock = lock.tryLock(500);
+
+  try {
+    readAndMaybeExpireRows_(sheet, now, expirationHours, minNum, maxNum, hasLock);
+
+    var lastRow = sheet.getLastRow();
+    var reservations = [];
+    if (lastRow > 1) {
+      var values = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
+      var expirationMs = expirationHours * 60 * 60 * 1000;
+      var nowMs = now.getTime();
+
+      for (var i = values.length - 1; i >= 0; i--) {
+        var row = values[i];
+        var status = String(row[7] || '').trim().toLowerCase();
+        if (status !== 'reservado') continue;
+
+        var createdMs = parseSheetDateMs_(row[1]);
+        if (isNaN(createdMs) || nowMs >= createdMs + expirationMs) continue;
+
+        var nums = parseNumbersFromCell_(row[4], minNum, maxNum);
+        var dataHoraTexto = Object.prototype.toString.call(row[1]) === '[object Date]'
+          ? Utilities.formatDate(row[1], TIMEZONE, 'dd/MM/yyyy HH:mm')
+          : String(row[1] || '');
+
+        reservations.push({
+          idReserva: String(row[0] || ''),
+          dataHoraTexto: dataHoraTexto,
+          nome: String(row[2] || ''),
+          contato: String(row[3] || ''),
+          numeros: nums,
+          numerosTexto: formatNumberList_(nums),
+          quantidade: Number(row[5]) || nums.length,
+          valorTotal: Number(row[6]) || 0,
+          status: 'reservado'
+        });
+      }
+    }
+
+    return jsonResponse_({
+      ok: true,
+      reservations: reservations,
+      updatedAt: now.toISOString()
+    });
+  } finally {
+    if (hasLock) {
+      lock.releaseLock();
+    }
+  }
+}
+
+function handleUpdateReservationStatus_(payload) {
+  var idReserva = String(payload.idReserva || '').trim().toUpperCase();
+  var nextStatus = String(payload.nextStatus || '').trim().toLowerCase();
+  var minNum = Number(payload.minNumber) || DEFAULT_MIN_NUMBER;
+  var maxNum = Number(payload.maxNumber) || DEFAULT_MAX_NUMBER;
+  var expirationHours = Number(payload.expirationHours) || DEFAULT_EXPIRATION_HOURS;
+
+  if (!idReserva) {
+    return jsonResponse_({
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      error: 'Informe o ID da reserva.'
+    });
+  }
+  if (nextStatus !== 'pago' && nextStatus !== 'cancelado') {
+    return jsonResponse_({
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      error: 'Status permitido apenas para "pago" ou "cancelado".'
+    });
+  }
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+
+  try {
+    var sheet = getOrCreateSheet_();
+    var lastRow = sheet.getLastRow();
+    if (lastRow <= 1) {
+      return jsonResponse_({
+        ok: false,
+        code: 'NOT_FOUND',
+        error: 'Reserva não encontrada na planilha.'
+      });
+    }
+
+    var values = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
+    var targetIndex = -1;
+    for (var i = values.length - 1; i >= 0; i--) {
+      if (String(values[i][0] || '').trim().toUpperCase() === idReserva) {
+        targetIndex = i;
+        break;
+      }
+    }
+
+    if (targetIndex === -1) {
+      return jsonResponse_({
+        ok: false,
+        code: 'NOT_FOUND',
+        error: 'Reserva ' + idReserva + ' não encontrada na planilha.'
+      });
+    }
+
+    var row = values[targetIndex];
+    var sheetRow = targetIndex + 2;
+    var previousStatus = String(row[7] || '').trim().toLowerCase();
+    var now = new Date();
+    var alreadyUpdated = previousStatus === nextStatus;
+
+    if (!alreadyUpdated) {
+      sheet.getRange(sheetRow, 8).setValue(nextStatus);
+      if (nextStatus === 'pago') {
+        var paymentCell = sheet.getRange(sheetRow, 9);
+        if (!paymentCell.getValue()) {
+          paymentCell.setValue(now);
+          paymentCell.setNumberFormat('dd/MM/yyyy HH:mm:ss');
+        }
+      }
+      SpreadsheetApp.flush();
+    }
+
+    var snapshot = readAndMaybeExpireRows_(sheet, now, expirationHours, minNum, maxNum, true);
+    var nums = parseNumbersFromCell_(row[4], minNum, maxNum);
+    var paymentCellValue = sheet.getRange(sheetRow, 9).getValue();
+    var dataPagamentoTexto = paymentCellValue
+      ? (Object.prototype.toString.call(paymentCellValue) === '[object Date]'
+          ? Utilities.formatDate(paymentCellValue, TIMEZONE, 'dd/MM/yyyy HH:mm:ss')
+          : String(paymentCellValue))
+      : '';
+
+    return jsonResponse_({
+      ok: true,
+      alreadyUpdated: alreadyUpdated,
+      previousStatus: previousStatus,
+      reservation: {
+        idReserva: String(row[0] || ''),
+        nome: String(row[2] || ''),
+        contato: String(row[3] || ''),
+        numeros: nums,
+        numerosTexto: formatNumberList_(nums),
+        quantidade: Number(row[5]) || nums.length,
+        valorTotal: Number(row[6]) || 0,
+        status: nextStatus,
+        dataPagamentoTexto: dataPagamentoTexto
+      },
+      reserved: snapshot.reserved,
       paid: snapshot.paid,
       updatedAt: now.toISOString()
     });

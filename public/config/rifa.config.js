@@ -20,11 +20,34 @@ export const RIFA_CONFIG = {
     chave: '08235916703',
     tipoChave: 'CPF',
     beneficiario: 'Marco Antonio Hygino Barcellos',
+    cidade: 'BRASIL',
     instrucao:
-      'Abra o aplicativo do seu banco, escolha pagar via Pix usando a chave acima, confira o beneficiário e conclua o pagamento no valor total.'
+      'Copie o código Pix Copia e Cola abaixo e cole no aplicativo do seu banco (o valor total já vai preenchido). Se preferir, use a chave CPF logo abaixo.'
   },
 
-  // WhatsApp do administrador
+  // Administradores autorizados a receber notificações e confirmar pagamentos
+  administradores: [
+    {
+      id: 'adm-01',
+      nome: 'Tiago Nobre',
+      whatsappCodigoPais: '55',
+      whatsappNumero: '85985398223',
+      whatsappExibicao: '85 985398223',
+      telegramUsername: 'tiag0w',
+      telegramChatId: ''
+    },
+    {
+      id: 'adm-02',
+      nome: 'Marco Antonio Hygino Barcellos',
+      whatsappCodigoPais: '55',
+      whatsappNumero: '27997317564',
+      whatsappExibicao: '27 997317564',
+      telegramUsername: 'marcohygino',
+      telegramChatId: ''
+    }
+  ],
+
+  // WhatsApp principal do administrador (mantido para compatibilidade)
   whatsapp: {
     codigoPais: '55',
     numero: '27997317564',
@@ -53,8 +76,15 @@ export const RIFA_CONFIG = {
     botaoVoltarSelecao: 'Voltar e alterar números',
     botaoLimparSelecao: 'Limpar seleção',
     botaoSortear: 'Selecionar aleatórios',
+    botaoCopiarPixCopiaECola: 'Copiar Pix Copia e Cola',
+    botaoPixCopiaEColaCopiado: 'Pix Copia e Cola copiado!',
     botaoCopiarPix: 'Copiar chave Pix',
     botaoPixCopiado: 'Chave Pix copiada!',
-    botaoWhatsApp: 'Avisar o administrador pelo WhatsApp'
+    botaoWhatsApp: 'Avisar o administrador pelo WhatsApp',
+    popupTitulo: 'Reserva confirmada!',
+    popupSubtitulo: 'Seus números estão reservados por até 2 horas.',
+    popupMensagemFoto:
+      'Tire uma foto ou print deste comprovante de reserva para guardar seus números com segurança.',
+    popupBotaoOk: 'OK'
   }
 };

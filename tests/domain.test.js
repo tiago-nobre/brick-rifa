@@ -1,13 +1,18 @@
 import { RIFA_CONFIG } from '../public/config/rifa.config.js';
 import {
+  buildAdminNotificationMessage,
+  buildPixCopyPasteForReservation,
+  buildPixCopyPastePayload,
   buildWhatsAppMessage,
   buildWhatsAppUrl,
+  computeCrc16Ccitt,
   deriveNumberStatuses,
   formatCurrencyBRL,
   formatNumberList,
   formatPhoneBR,
   formatRaffleNumber,
   formatRemainingTime,
+  getAdminWhatsAppPhones,
   parseDateTimeMs,
   pickRandomAvailableNumbers,
   validateReservationInput
@@ -200,6 +205,86 @@ test('contagem regressiva de 2 horas', () => {
     formatRemainingTime(-1000),
     { expired: true, formatted: '00h 00m 00s' },
     'expirado'
+  );
+});
+
+test('mensagem automática de notificação ao administrador', () => {
+  const reservation = {
+    idReserva: 'BR-20261210-0055-ABCD',
+    nome: 'Carlos Eduardo',
+    contato: '27999998888',
+    numeros: [42, 7, 100],
+    quantidade: 3,
+    valorTotal: 75,
+    dataHoraTexto: '10/12/2026 00:55'
+  };
+
+  const adminMsg = buildAdminNotificationMessage(reservation, RIFA_CONFIG);
+  assert(adminMsg.includes('Carlos Eduardo'), 'contém nome do comprador');
+  assert(adminMsg.includes('07, 42, 100'), 'contém números selecionados');
+  assert(adminMsg.includes('BR-20261210-0055-ABCD'), 'contém id da reserva');
+  assert(adminMsg.toLowerCase().includes('planilha'), 'lembra da planilha');
+  assert(adminMsg.toLowerCase().includes('telegram'), 'lembra do bot do Telegram');
+
+  const phones = getAdminWhatsAppPhones(RIFA_CONFIG);
+  assertEqual(
+    phones,
+    ['5585985398223', '5527997317564'],
+    'lista telefones dos dois administradores'
+  );
+  const tiagoUrl = buildWhatsAppUrl(
+    reservation,
+    RIFA_CONFIG,
+    RIFA_CONFIG.administradores[0]
+  );
+  assert(
+    tiagoUrl.startsWith('https://wa.me/5585985398223?text='),
+    'URL WhatsApp do ADM 01 (Tiago)'
+  );
+});
+
+test('Pix Copia e Cola (BR Code EMV + CRC16)', () => {
+  assertEqual(
+    computeCrc16Ccitt('123456789'),
+    '29B1',
+    'vetor padrão CRC16-CCITT-FALSE'
+  );
+
+  const reservation = {
+    idReserva: 'BR-20261210-0055-ABCD',
+    valorTotal: 75
+  };
+  const payload = buildPixCopyPasteForReservation(reservation, RIFA_CONFIG);
+  assert(payload.startsWith('000201'), 'inicia com Payload Format Indicator 01');
+  assert(payload.includes('0014br.gov.bcb.pix'), 'contém GUI oficial do Pix');
+  assert(payload.includes('011108235916703'), 'contém chave Pix CPF');
+  assert(payload.includes('52040000'), 'MCC 0000');
+  assert(payload.includes('5303986'), 'moeda BRL 986');
+  assert(payload.includes('540575.00'), 'valor total 75.00 preenchido');
+  assert(payload.includes('5802BR'), 'país BR');
+  assert(payload.includes('5925Marco Antonio Hygino Barc'), 'beneficiário limitado a 25 chars');
+  assert(payload.includes('6006BRASIL'), 'cidade BRASIL');
+  assert(payload.includes('62220518BR202612100055ABCD'), 'txid alfanumérico sem hífen');
+
+  const bodyWithoutCrc = payload.slice(0, -4);
+  const crc = payload.slice(-4);
+  assertEqual(computeCrc16Ccitt(bodyWithoutCrc), crc, 'CRC16 final confere');
+
+  const phonePayload = buildPixCopyPastePayload({
+    chave: '(27) 99731-7564',
+    tipoChave: 'TELEFONE',
+    beneficiario: 'José João da Conceição',
+    cidade: 'Vitória',
+    valor: 50,
+    txid: 'BR-01'
+  });
+  assert(phonePayload.includes('0114+5527997317564'), 'telefone normalizado para +55');
+  assert(phonePayload.includes('Jose Joao da Conceicao'), 'acentos removidos no beneficiário');
+  assert(phonePayload.includes('6007Vitoria'), 'acentos removidos na cidade');
+  assertEqual(
+    computeCrc16Ccitt(phonePayload.slice(0, -4)),
+    phonePayload.slice(-4),
+    'CRC16 válido para chave telefone'
   );
 });
 

@@ -1,3 +1,4 @@
+import { getNotificationDiagnostics } from './_lib/notifications.js';
 import { diagnoseAppsScriptConnection } from './_lib/sheets.js';
 
 export default async function handler(req, res) {
@@ -8,5 +9,8 @@ export default async function handler(req, res) {
   }
 
   const report = await diagnoseAppsScriptConnection();
-  return res.status(report.ok ? 200 : 502).json(report);
+  return res.status(report.ok ? 200 : 502).json({
+    ...report,
+    notifications: getNotificationDiagnostics()
+  });
 }

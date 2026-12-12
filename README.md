@@ -209,7 +209,60 @@ O sistema possui três modos de operação controlados por variáveis de ambient
 
 ## 8. Personalização centralizada e testes
 
-- **Configuração centralizada:** edite apenas [`public/config/rifa.config.js`](./public/config/rifa.config.js) para ajustar preço (`valorPorNumero`), faixa (`numeroInicial` / `numeroFinal`), expiração (`expiracaoHoras`), limite por compra (`limitePorCompra`), chave Pix, beneficiário, WhatsApp, logotipo e textos.
+- **Configuração centralizada:** edite apenas [`public/config/rifa.config.js`](./public/config/rifa.config.js) para ajustar preço (`valorPorNumero`), faixa (`numeroInicial` / `numeroFinal`), expiração (`expiracaoHoras`), limite por compra (`limitePorCompra`), chave Pix, beneficiário, WhatsApp, logotipo e textos (incluindo os textos do pop-up de comprovante).
 - **Testes automatizados (executáveis via `jsc` no macOS ou Node.js):**
-  - [`tests/domain.test.js`](./tests/domain.test.js): valida formatação `01..1000`, validação de formulário, expiração de 2 horas, sorteio aleatório e link WhatsApp.
-  - [`tests/api.test.js`](./tests/api.test.js): valida `GET /api/numeros`, `POST /api/reservas` (incluindo conflito `409`) e `GET /api/health` em modo mock.
+  - [`tests/domain.test.js`](./tests/domain.test.js): valida formatação `01..1000`, validação de formulário, expiração de 2 horas, sorteio aleatório, link WhatsApp e mensagem administrativa.
+  - [`tests/api.test.js`](./tests/api.test.js): valida `GET /api/numeros`, `POST /api/reservas` (incluindo conflito `409`), `GET /api/reservas?id=...`, atualização `pago` e `GET /api/health` em modo mock.
+  - [`tests/notifications-telegram.test.js`](./tests/notifications-telegram.test.js): valida envio automático ao Telegram/WhatsApp, fluxo completo do bot (`/pendentes`, selecionar reserva, marcar `PAGO`) e segurança do webhook.
+
+---
+
+## 9. Novidades da versão 2 (`brick-rifa2`) e testes locais
+
+### O que foi adicionado
+1. **Cabeçalho compacto com pontinhos (`public/index.html`, `public/styles.css`):**
+   - Os indicadores das etapas `1, 2, 3` foram substituídos por três pontinhos discretos no cabeçalho, liberando mais espaço horizontal em telas mobile.
+2. **Pix Copia e Cola automático (`public/js/domain.js`, `public/js/app.js`):**
+   - Na Etapa 3, o sistema gera automaticamente o código **Pix Copia e Cola** (padrão BR Code EMV do Banco Central com CRC-16) contendo a chave Pix, beneficiário, `id_reserva` (como identificador alfanumérico) e o **valor total já preenchido**, além de manter a chave CPF como opção secundária.
+3. **Notificação automática para Telegram e WhatsApp dos administradores (`api/_lib/notifications.js`):**
+   - Configurados dois administradores em [`public/config/rifa.config.js`](./public/config/rifa.config.js):
+     - **ADM 01 — Tiago Nobre:** WhatsApp `55 85 98539-8223` | Telegram `@tiag0w`
+     - **ADM 02 — Marco Antonio Hygino Barcellos:** WhatsApp `55 27 99731-7564` | Telegram `@marcohygino`
+   - Ao confirmar a reserva no Passo 2 (`POST /api/reservas`), o servidor envia automaticamente uma mensagem para ambos informando nome, contato, números selecionados, ID da reserva e o lembrete para alterar o status na planilha ou pelo bot do Telegram.
+   - No **Telegram**, o bot autoriza ambos os usuários (`@tiag0w` e `@marcohygino`, além dos IDs em `TELEGRAM_ADMIN_CHAT_ID`) e envia os botões **`✅ Marcar como PAGO`** e **`❌ Cancelar`**. Envie `/start` para o bot com cada conta para ver e cadastrar os dois Chat IDs numéricos em `TELEGRAM_ADMIN_CHAT_ID`.
+   - No **WhatsApp**, há suporte pronto para **CallMeBot** (`CALLMEBOT_TARGETS` / `CALLMEBOT_APIKEY_ADM1` e `CALLMEBOT_APIKEY_ADM2`), **Evolution API**, **Z-API**, **Meta WhatsApp Cloud API** ou **Webhook genérico** para os dois números (veja [`.env.example`](./.env.example)), de forma silenciosa no momento da confirmação. O botão de WhatsApp na tela de confirmação continua direcionando para o Marco (`27 99731-7564`).
+   - **Como ativar o WhatsApp automático gratuito (CallMeBot):**
+     1. Cada administrador envia a mensagem `I allow callmebot to send me messages` no WhatsApp para o número oficial do CallMeBot (`+34 644 51 95 23` ou o número indicado em [callmebot.com](https://www.callmebot.com/blog/free-api-whatsapp-messages/)).
+     2. O CallMeBot responde com a `apikey` pessoal daquele número.
+     3. Configure `WHATSAPP_PROVIDER=callmebot` e `CALLMEBOT_APIKEY_ADM1=...`, `CALLMEBOT_APIKEY_ADM2=...` no `.env.local` (local) e nas **Environment Variables** da Vercel (produção).
+4. **Pop-up animado de comprovante (`public/index.html`, `public/styles.css`, `public/js/app.js`):**
+   - Ao confirmar a reserva, uma janela pop-up animada aparece sobreposta à tela exibindo o ID, os números selecionados e o aviso para a pessoa tirar foto/print do comprovante antes de clicar em **OK**.
+5. **Bot do Telegram para confirmar pagamentos (`api/_lib/telegram-bot.js`, `api/telegram.js`):**
+   - Comandos `/pendentes` (lista reservas ativas com botões para selecionar), `/pagar <ID>`, `/cancelar <ID>` e `/ajuda`, além do botão direto na notificação.
+   - Ao marcar como **PAGO**, o bot chama o Apps Script (`updateReservationStatus` no [`google-apps-script/Code.gs`](./google-apps-script/Code.gs)), altera a coluna `H` para `pago` e preenche `data_pagamento` (`I`), atualizando a página automaticamente (a grade consulta a cada 10s e a tela do Passo 3 verifica o status da reserva a cada 8s).
+
+### Como testar localmente na sua máquina
+1. Crie um arquivo `.env.local` baseado no [`.env.example`](./.env.example).
+   - Para testar sem mexer na planilha de produção, use `USE_LOCAL_MOCK=true`.
+   - Para testar o bot do Telegram localmente sem deploy, crie um bot de teste no `@BotFather`, preencha `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID` e defina `TELEGRAM_LOCAL_POLLING=true`.
+2. Inicie o servidor local:
+   ```bash
+   python3 scripts/dev-server.py
+   ```
+   *(Ou `npm run dev` caso tenha Node.js instalado.)*
+3. Acesse `http://localhost:3000` no navegador.
+
+### Passo extra ao subir para produção (GitHub do `brick-rifa` + Vercel + Apps Script)
+1. Atualize o código de [`google-apps-script/Code.gs`](./google-apps-script/Code.gs) no editor do Apps Script e publique uma **Nova versão** em **Implantar → Gerenciar implantações**.
+2. Copie os arquivos validados de `brick-rifa2` para `brick-rifa` (sem copiar `.env.local`), faça `git add`, `git commit` e `git push origin main`.
+3. Cadastre na Vercel (**Settings → Environment Variables**) as variáveis:
+   - `GOOGLE_APPS_SCRIPT_URL`, `APPS_SCRIPT_SECRET` (e **não** defina `USE_LOCAL_MOCK=true`)
+   - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID`, `TELEGRAM_ADMIN_USERNAMES`, `TELEGRAM_WEBHOOK_SECRET` (*não defina `TELEGRAM_LOCAL_POLLING=true`*)
+   - `WHATSAPP_PROVIDER`, `WHATSAPP_ADMIN_PHONES` e as chaves do provedor escolhido (ex.: `CALLMEBOT_APIKEY_ADM1` e `CALLMEBOT_APIKEY_ADM2`).
+4. Faça **Redeploy** na Vercel e valide `https://SEU-APP.vercel.app/api/health` (`whatsappAutoConfigurado: true`, `telegramAtivo: true`, `doPostOk: true`).
+5. Registre o webhook do Telegram apontando para a Vercel:
+   ```bash
+   curl -X POST "https://api.telegram.org/botSEU_TOKEN/setWebhook" \
+     -H "Content-Type: application/json" \
+     -d '{"url":"https://SEU-APP.vercel.app/api/telegram","secret_token":"SEU_TELEGRAM_WEBHOOK_SECRET"}'
+   ```
