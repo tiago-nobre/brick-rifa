@@ -257,7 +257,10 @@ test('Pix Copia e Cola (BR Code EMV + CRC16)', () => {
   const payload = buildPixCopyPasteForReservation(reservation, RIFA_CONFIG);
   assert(payload.startsWith('000201'), 'inicia com Payload Format Indicator 01');
   assert(payload.includes('0014br.gov.bcb.pix'), 'contém GUI oficial do Pix');
-  assert(payload.includes('011108235916703'), 'contém chave Pix CPF');
+  assert(
+    payload.includes('01366720096c-fb1d-41c2-9ebd-98620ba166d5'),
+    'contém chave Pix aleatória EVP'
+  );
   assert(payload.includes('52040000'), 'MCC 0000');
   assert(payload.includes('5303986'), 'moeda BRL 986');
   assert(payload.includes('540575.00'), 'valor total 75.00 preenchido');

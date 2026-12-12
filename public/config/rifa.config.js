@@ -17,12 +17,12 @@ export const RIFA_CONFIG = {
 
   // Pagamento Pix (exibido apenas na tela de pagamento/confirmação)
   pix: {
-    chave: '08235916703',
-    tipoChave: 'CPF',
+    chave: '6720096c-fb1d-41c2-9ebd-98620ba166d5',
+    tipoChave: 'Chave aleatória',
     beneficiario: 'Marco Antonio Hygino Barcellos',
     cidade: 'BRASIL',
     instrucao:
-      'Copie o código Pix Copia e Cola abaixo e cole no aplicativo do seu banco (o valor total já vai preenchido). Se preferir, use a chave CPF logo abaixo.'
+      'Copie o código Pix Copia e Cola abaixo e cole na opção "Pix Copia e Cola" no aplicativo do seu banco (o valor total já vai preenchido).'
   },
 
   // Administradores autorizados a receber notificações e confirmar pagamentos

@@ -479,6 +479,10 @@ def notify_admin(reservation: dict) -> dict:
     elif provider == "webhook" and os.environ.get("WHATSAPP_WEBHOOK_URL"):
         delivered = 0
         last_err = None
+        wh_token = os.environ.get("WHATSAPP_WEBHOOK_TOKEN", "").strip()
+        wh_headers = {"Content-Type": "application/json"}
+        if wh_token:
+            wh_headers["Authorization"] = f"Bearer {wh_token}"
         for phone in admin_phones:
             try:
                 req = Request(
@@ -492,7 +496,7 @@ def notify_admin(reservation: dict) -> dict:
                         }
                     ).encode("utf-8"),
                     method="POST",
-                    headers={"Content-Type": "application/json"},
+                    headers=wh_headers,
                 )
                 with urlopen(req, timeout=8):
                     pass

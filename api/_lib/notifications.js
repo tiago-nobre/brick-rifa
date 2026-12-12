@@ -138,13 +138,46 @@ export function getNotificationDiagnostics(env = process.env, config = RIFA_CONF
   const waTargets =
     waProvider === 'callmebot' ? resolveCallMeBotTargets(env, waPhones) : waPhones;
 
+  let whatsappAutoConfigurado = false;
   let whatsappMotivo = 'Pronto para envio automático.';
   if (waProvider === 'none') {
     whatsappMotivo =
-      'Configure WHATSAPP_PROVIDER (ex.: callmebot, evolution, zapi, cloud ou webhook) nas variáveis de ambiente.';
-  } else if (waProvider === 'callmebot' && waTargets.length === 0) {
-    whatsappMotivo =
-      'WHATSAPP_PROVIDER=callmebot definido, mas faltam CALLMEBOT_TARGETS ou CALLMEBOT_APIKEY_ADM1/ADM2.';
+      'Configure WHATSAPP_PROVIDER (ex.: webhook, evolution, zapi, cloud ou callmebot) nas variáveis de ambiente.';
+  } else if (waProvider === 'callmebot') {
+    whatsappAutoConfigurado = waTargets.length > 0;
+    if (!whatsappAutoConfigurado) {
+      whatsappMotivo =
+        'WHATSAPP_PROVIDER=callmebot definido, mas faltam CALLMEBOT_TARGETS ou CALLMEBOT_APIKEY_ADM1/ADM2.';
+    }
+  } else if (waProvider === 'webhook') {
+    whatsappAutoConfigurado = Boolean(String(env.WHATSAPP_WEBHOOK_URL || '').trim());
+    if (!whatsappAutoConfigurado) {
+      whatsappMotivo = 'WHATSAPP_PROVIDER=webhook definido, mas falta WHATSAPP_WEBHOOK_URL.';
+    }
+  } else if (waProvider === 'evolution') {
+    whatsappAutoConfigurado = Boolean(
+      env.EVOLUTION_API_URL && env.EVOLUTION_API_KEY && env.EVOLUTION_INSTANCE
+    );
+    if (!whatsappAutoConfigurado) {
+      whatsappMotivo =
+        'WHATSAPP_PROVIDER=evolution definido, mas faltam EVOLUTION_API_URL, EVOLUTION_API_KEY ou EVOLUTION_INSTANCE.';
+    }
+  } else if (waProvider === 'zapi') {
+    whatsappAutoConfigurado = Boolean(
+      env.ZAPI_INSTANCE_URL || (env.ZAPI_INSTANCE_ID && env.ZAPI_TOKEN)
+    );
+    if (!whatsappAutoConfigurado) {
+      whatsappMotivo =
+        'WHATSAPP_PROVIDER=zapi definido, mas faltam ZAPI_INSTANCE_URL (ou ZAPI_INSTANCE_ID e ZAPI_TOKEN).';
+    }
+  } else if (waProvider === 'cloud') {
+    whatsappAutoConfigurado = Boolean(
+      env.WHATSAPP_CLOUD_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID
+    );
+    if (!whatsappAutoConfigurado) {
+      whatsappMotivo =
+        'WHATSAPP_PROVIDER=cloud definido, mas faltam WHATSAPP_CLOUD_TOKEN ou WHATSAPP_PHONE_NUMBER_ID.';
+    }
   }
 
   let telegramMotivo = 'Pronto para envio automático.';
@@ -162,8 +195,7 @@ export function getNotificationDiagnostics(env = process.env, config = RIFA_CONF
     telegramAtivo: tg.enabled,
     telegramMotivo,
     whatsappAutoProvider: waProvider,
-    whatsappAutoConfigurado:
-      waProvider !== 'none' && (waProvider !== 'callmebot' || waTargets.length > 0),
+    whatsappAutoConfigurado,
     whatsappDestinatarios: waTargets.length,
     whatsappMotivo
   };
@@ -423,6 +455,9 @@ async function sendSingleWhatsAppMessage(provider, phone, message, reservation, 
 
   if (provider === 'webhook') {
     const webhookUrl = String(env.WHATSAPP_WEBHOOK_URL || '').trim();
+    if (!webhookUrl) {
+      throw new Error('WHATSAPP_WEBHOOK_URL não configurada.');
+    }
     const webhookToken = String(env.WHATSAPP_WEBHOOK_TOKEN || '').trim();
     const headers = { 'Content-Type': 'application/json' };
     if (webhookToken) headers.Authorization = `Bearer ${webhookToken}`;

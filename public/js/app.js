@@ -802,9 +802,11 @@ function renderPixSection(reservation) {
             <span class="pix-key-label">Pix Copia e Cola</span>
             <span class="pix-auto-badge">Valor preenchido automaticamente</span>
           </div>
-          <code id="pix-copia-cola-code" class="pix-copia-cola-code">${escapeHtml(
-            pixCopiaECola
-          )}</code>
+          <code
+            id="pix-copia-cola-code"
+            class="pix-copia-cola-code"
+            title="Clique em Copiar Pix Copia e Cola para copiar o código completo"
+          >${escapeHtml(pixCopiaECola)}</code>
           <button type="button" id="copy-pix-copia-cola-btn" class="btn btn-primary btn-block">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
               <rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
@@ -817,23 +819,6 @@ function renderPixSection(reservation) {
           : ''
       }
 
-      <div class="pix-key-box">
-        <div class="pix-key-meta">
-          <span class="pix-key-label">Ou chave Pix (${escapeHtml(
-            RIFA_CONFIG.pix.tipoChave
-          )})</span>
-          <strong class="pix-key-value">${escapeHtml(RIFA_CONFIG.pix.chave)}</strong>
-        </div>
-        <button type="button" id="copy-pix-btn" class="btn btn-ghost btn-sm">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="2" />
-          </svg>
-          <span id="copy-pix-label">${escapeHtml(
-            RIFA_CONFIG.textos.botaoCopiarPix
-          )}</span>
-        </button>
-      </div>
       <p class="pix-beneficiary">
         <strong>Beneficiário:</strong> ${escapeHtml(RIFA_CONFIG.pix.beneficiario)}
       </p>
@@ -843,26 +828,22 @@ function renderPixSection(reservation) {
 
   const copyPasteBtn = document.getElementById('copy-pix-copia-cola-btn');
   const copyPasteLabel = document.getElementById('copy-pix-copia-cola-label');
-  if (copyPasteBtn && copyPasteLabel && pixCopiaECola) {
-    copyPasteBtn.addEventListener('click', async () => {
-      await copyTextToClipboard(pixCopiaECola);
+  const copyPasteCodeEl = document.getElementById('pix-copia-cola-code');
+  const handleCopyFullPix = async () => {
+    await copyTextToClipboard(pixCopiaECola);
+    if (copyPasteLabel) {
       copyPasteLabel.textContent = copyPasteDoneLabel;
       setTimeout(() => {
         copyPasteLabel.textContent = copyPasteBtnLabel;
       }, 2500);
-    });
-  }
+    }
+  };
 
-  const copyBtn = document.getElementById('copy-pix-btn');
-  const copyLabel = document.getElementById('copy-pix-label');
-  if (copyBtn && copyLabel) {
-    copyBtn.addEventListener('click', async () => {
-      await copyTextToClipboard(RIFA_CONFIG.pix.chave);
-      copyLabel.textContent = RIFA_CONFIG.textos.botaoPixCopiado;
-      setTimeout(() => {
-        copyLabel.textContent = RIFA_CONFIG.textos.botaoCopiarPix;
-      }, 2500);
-    });
+  if (copyPasteBtn && pixCopiaECola) {
+    copyPasteBtn.addEventListener('click', handleCopyFullPix);
+  }
+  if (copyPasteCodeEl && pixCopiaECola) {
+    copyPasteCodeEl.addEventListener('click', handleCopyFullPix);
   }
 }
 

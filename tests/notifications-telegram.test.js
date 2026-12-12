@@ -157,6 +157,23 @@ const sampleReservation = {
   assert(diagOn.whatsappAutoConfigurado === true, 'diagnóstico indica pronto');
   assert(diagOn.whatsappDestinatarios === 2, 'diagnóstico conta 2 destinatários');
 
+  const diagWebhookMissing = getNotificationDiagnostics({
+    WHATSAPP_PROVIDER: 'webhook'
+  });
+  assert(
+    diagWebhookMissing.whatsappAutoConfigurado === false,
+    'diagnóstico detecta falta de WHATSAPP_WEBHOOK_URL'
+  );
+
+  const diagWebhookReady = getNotificationDiagnostics({
+    WHATSAPP_PROVIDER: 'webhook',
+    WHATSAPP_WEBHOOK_URL: 'https://hooks.exemplo.local/whatsapp'
+  });
+  assert(
+    diagWebhookReady.whatsappAutoConfigurado === true,
+    'diagnóstico confirma webhook pronto'
+  );
+
   print('✓ Notificação automática do WhatsApp envia para os 2 ADMs configurados');
 }
 
