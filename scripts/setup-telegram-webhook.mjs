@@ -44,7 +44,10 @@ if (!token) {
 }
 
 const webhookUrl = `${baseUrl}/api/telegram`;
-const payload = { url: webhookUrl };
+const payload = {
+  url: webhookUrl,
+  allowed_updates: ['message', 'callback_query']
+};
 if (secret) payload.secret_token = secret;
 
 const resp = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {

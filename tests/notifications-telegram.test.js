@@ -288,4 +288,71 @@ const sampleReservation = {
   print('✓ Webhook /api/telegram valida X-Telegram-Bot-Api-Secret-Token');
 }
 
-print('\nTodos os 4 testes de notificações e bot do Telegram passaram!');
+// 5. Resiliência do bot: answerCallbackQuery expirado não impede editMessageText e /pendentes trata erro
+{
+  const env = {
+    TELEGRAM_BOT_TOKEN: '123:ABC',
+    TELEGRAM_ADMIN_CHAT_ID: '1129603143'
+  };
+  const calls = [];
+  const resilientUpdate = await processTelegramUpdate(
+    {
+      callback_query: {
+        id: 'cq-expired',
+        from: { id: 1129603143, username: 'tiag0w' },
+        message: { chat: { id: 1129603143 }, message_id: 99 },
+        data: 'pago:BR-TEST-1'
+      }
+    },
+    {
+      env,
+      updateReservationStatus: async (id, st) => ({
+        alreadyUpdated: false,
+        reservation: {
+          idReserva: id,
+          nome: 'Teste',
+          numeros: [1],
+          numerosTexto: '01',
+          quantidade: 1,
+          valorTotal: 25,
+          status: st
+        }
+      }),
+      callTelegramApi: async (method, payload) => {
+        calls.push({ method, payload });
+        if (method === 'answerCallbackQuery') {
+          throw new Error('Bad Request: query is too old and response timeout expired');
+        }
+        return { ok: true };
+      }
+    }
+  );
+  assert(resilientUpdate.ok === true, 'continua mesmo se answerCallbackQuery expirar');
+  assert(
+    calls.some((c) => c.method === 'editMessageText'),
+    'ainda edita a mensagem confirmando PAGO'
+  );
+
+  const errCalls = [];
+  const pendingErr = await processTelegramUpdate(
+    { message: { chat: { id: 1129603143 }, from: { username: 'tiag0w' }, text: '/pendentes' } },
+    {
+      env,
+      listPendingReservations: async () => {
+        throw new Error('Falha simulada na planilha');
+      },
+      callTelegramApi: async (method, payload) => {
+        errCalls.push({ method, payload });
+        return { ok: true };
+      }
+    }
+  );
+  assert(pendingErr.ok === false, 'retorna ok=false controlado no erro de /pendentes');
+  assert(
+    errCalls[0].payload.text.includes('Falha simulada na planilha'),
+    'informa o erro ao administrador no chat'
+  );
+  print('✓ Bot Telegram trata erros de callback/planilha sem travar interação');
+}
+
+print('\nTodos os 5 testes de notificações e bot do Telegram passaram!');

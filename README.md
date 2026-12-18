@@ -260,9 +260,9 @@ O sistema possui três modos de operação controlados por variáveis de ambient
    - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID`, `TELEGRAM_ADMIN_USERNAMES`, `TELEGRAM_WEBHOOK_SECRET` (*não defina `TELEGRAM_LOCAL_POLLING=true`*)
    - `WHATSAPP_PROVIDER`, `WHATSAPP_ADMIN_PHONES` e as chaves do provedor escolhido (ex.: `CALLMEBOT_APIKEY_ADM1` e `CALLMEBOT_APIKEY_ADM2`).
 4. Faça **Redeploy** na Vercel e valide `https://SEU-APP.vercel.app/api/health` (`whatsappAutoConfigurado: true`, `telegramAtivo: true`, `doPostOk: true`).
-5. Registre o webhook do Telegram apontando para a Vercel:
+5. Registre o webhook do Telegram apontando para a Vercel (incluindo explicitamente `allowed_updates` para receber mensagens **e** cliques nos botões):
    ```bash
    curl -X POST "https://api.telegram.org/botSEU_TOKEN/setWebhook" \
      -H "Content-Type: application/json" \
-     -d '{"url":"https://SEU-APP.vercel.app/api/telegram","secret_token":"SEU_TELEGRAM_WEBHOOK_SECRET"}'
+     -d '{"url":"https://SEU-APP.vercel.app/api/telegram","secret_token":"SEU_TELEGRAM_WEBHOOK_SECRET","allowed_updates":["message","callback_query"]}'
    ```

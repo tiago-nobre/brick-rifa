@@ -159,6 +159,46 @@ function buildHelpHtml(actor) {
   ].join('\n');
 }
 
+async function safeAnswerCallbackQuery(callApi, payload) {
+  try {
+    await callApi('answerCallbackQuery', payload);
+  } catch (err) {
+    if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+      console.warn('[telegram-bot] answerCallbackQuery:', err?.message || err);
+    }
+  }
+}
+
+async function safeUpdateMessageOrSend(callApi, { chatId, messageId, text, replyMarkup }) {
+  if (messageId) {
+    try {
+      await callApi('editMessageText', {
+        chat_id: chatId,
+        message_id: messageId,
+        text,
+        parse_mode: 'HTML',
+        reply_markup: replyMarkup
+      });
+      return;
+    } catch (err) {
+      const msg = String(err?.message || '');
+      if (msg.includes('message is not modified')) {
+        return;
+      }
+      if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+        console.warn('[telegram-bot] editMessageText fallback para sendMessage:', msg);
+      }
+    }
+  }
+
+  await callApi('sendMessage', {
+    chat_id: chatId,
+    text,
+    parse_mode: 'HTML',
+    reply_markup: replyMarkup
+  });
+}
+
 export async function processTelegramUpdate(update, deps = {}) {
   const env = deps.env || process.env;
   const config = deps.config || RIFA_CONFIG;
@@ -182,7 +222,7 @@ export async function processTelegramUpdate(update, deps = {}) {
     const actor = resolveActorAdmin(cq.from, chatId, tgConfig, config);
 
     if (!actor.authorized) {
-      await callApi('answerCallbackQuery', {
+      await safeAnswerCallbackQuery(callApi, {
         callback_query_id: cq.id,
         text: 'Acesso restrito aos administradores (@tiag0w e @marcohygino).',
         show_alert: true
@@ -191,56 +231,64 @@ export async function processTelegramUpdate(update, deps = {}) {
     }
 
     if (data === 'listar_pendentes') {
-      const pending = await listPending();
-      const view = buildPendingListMessage(pending.reservations);
-      await callApi('answerCallbackQuery', {
-        callback_query_id: cq.id,
-        text: `${pending.reservations.length} reserva(s) pendente(s).`
-      });
-      await callApi('sendMessage', {
-        chat_id: chatId,
-        text: view.text,
-        parse_mode: 'HTML',
-        reply_markup: view.reply_markup
-      });
-      return { ok: true, action: 'listar_pendentes', count: pending.reservations.length };
+      try {
+        const pending = await listPending();
+        const view = buildPendingListMessage(pending.reservations);
+        await safeAnswerCallbackQuery(callApi, {
+          callback_query_id: cq.id,
+          text: `${pending.reservations.length} reserva(s) pendente(s).`
+        });
+        await callApi('sendMessage', {
+          chat_id: chatId,
+          text: view.text,
+          parse_mode: 'HTML',
+          reply_markup: view.reply_markup
+        });
+        return { ok: true, action: 'listar_pendentes', count: pending.reservations.length };
+      } catch (err) {
+        await safeAnswerCallbackQuery(callApi, {
+          callback_query_id: cq.id,
+          text: err.message || 'Erro ao consultar reservas pendentes.',
+          show_alert: true
+        });
+        return { ok: false, action: 'listar_pendentes', error: err.message };
+      }
     }
 
     if (data.startsWith('ver:')) {
       const idReserva = data.slice(4).trim();
-      const pending = await listPending();
-      const found = pending.reservations.find(
-        (r) => String(r.idReserva).toUpperCase() === idReserva.toUpperCase()
-      );
+      try {
+        const pending = await listPending();
+        const found = pending.reservations.find(
+          (r) => String(r.idReserva).toUpperCase() === idReserva.toUpperCase()
+        );
 
-      if (!found) {
-        await callApi('answerCallbackQuery', {
+        if (!found) {
+          await safeAnswerCallbackQuery(callApi, {
+            callback_query_id: cq.id,
+            text: 'Esta reserva não está mais pendente (já foi paga, cancelada ou expirou).',
+            show_alert: true
+          });
+          return { ok: true, action: 'ver', found: false };
+        }
+
+        await safeAnswerCallbackQuery(callApi, { callback_query_id: cq.id });
+        const keyboard = buildReservationInlineKeyboard(found.idReserva);
+        await safeUpdateMessageOrSend(callApi, {
+          chatId,
+          messageId,
+          text: buildReservationDetailHtml(found),
+          replyMarkup: keyboard
+        });
+        return { ok: true, action: 'ver', idReserva: found.idReserva };
+      } catch (err) {
+        await safeAnswerCallbackQuery(callApi, {
           callback_query_id: cq.id,
-          text: 'Esta reserva não está mais pendente (já foi paga, cancelada ou expirou).',
+          text: err.message || 'Erro ao carregar detalhes da reserva.',
           show_alert: true
         });
-        return { ok: true, action: 'ver', found: false };
+        return { ok: false, action: 'ver', idReserva, error: err.message };
       }
-
-      await callApi('answerCallbackQuery', { callback_query_id: cq.id });
-      const keyboard = buildReservationInlineKeyboard(found.idReserva);
-      if (messageId) {
-        await callApi('editMessageText', {
-          chat_id: chatId,
-          message_id: messageId,
-          text: buildReservationDetailHtml(found),
-          parse_mode: 'HTML',
-          reply_markup: keyboard
-        });
-      } else {
-        await callApi('sendMessage', {
-          chat_id: chatId,
-          text: buildReservationDetailHtml(found),
-          parse_mode: 'HTML',
-          reply_markup: keyboard
-        });
-      }
-      return { ok: true, action: 'ver', idReserva: found.idReserva };
     }
 
     if (data.startsWith('pago:') || data.startsWith('cancelar:')) {
@@ -256,7 +304,7 @@ export async function processTelegramUpdate(update, deps = {}) {
           ? `Pagamento confirmado! ${idReserva} agora está PAGO.`
           : `Reserva ${idReserva} cancelada na planilha.`;
 
-        await callApi('answerCallbackQuery', {
+        await safeAnswerCallbackQuery(callApi, {
           callback_query_id: cq.id,
           text: toast
         });
@@ -272,26 +320,16 @@ export async function processTelegramUpdate(update, deps = {}) {
           ]
         };
 
-        if (messageId) {
-          await callApi('editMessageText', {
-            chat_id: chatId,
-            message_id: messageId,
-            text: updatedHtml,
-            parse_mode: 'HTML',
-            reply_markup: replyMarkup
-          });
-        } else {
-          await callApi('sendMessage', {
-            chat_id: chatId,
-            text: updatedHtml,
-            parse_mode: 'HTML',
-            reply_markup: replyMarkup
-          });
-        }
+        await safeUpdateMessageOrSend(callApi, {
+          chatId,
+          messageId,
+          text: updatedHtml,
+          replyMarkup
+        });
 
         return { ok: true, action: nextStatus, idReserva, actor: actor.displayName, result };
       } catch (err) {
-        await callApi('answerCallbackQuery', {
+        await safeAnswerCallbackQuery(callApi, {
           callback_query_id: cq.id,
           text: err.message || 'Erro ao atualizar reserva na planilha.',
           show_alert: true
@@ -300,7 +338,7 @@ export async function processTelegramUpdate(update, deps = {}) {
       }
     }
 
-    await callApi('answerCallbackQuery', { callback_query_id: cq.id });
+    await safeAnswerCallbackQuery(callApi, { callback_query_id: cq.id });
     return { ok: true, ignored: true };
   }
 
@@ -340,15 +378,24 @@ export async function processTelegramUpdate(update, deps = {}) {
   }
 
   if (cmd === '/pendentes' || cmd === '/reservas') {
-    const pending = await listPending();
-    const view = buildPendingListMessage(pending.reservations);
-    await callApi('sendMessage', {
-      chat_id: chatId,
-      text: view.text,
-      parse_mode: 'HTML',
-      reply_markup: view.reply_markup
-    });
-    return { ok: true, command: cmd, count: pending.reservations.length };
+    try {
+      const pending = await listPending();
+      const view = buildPendingListMessage(pending.reservations);
+      await callApi('sendMessage', {
+        chat_id: chatId,
+        text: view.text,
+        parse_mode: 'HTML',
+        reply_markup: view.reply_markup
+      });
+      return { ok: true, command: cmd, count: pending.reservations.length };
+    } catch (err) {
+      await callApi('sendMessage', {
+        chat_id: chatId,
+        text: `❌ ${escapeHtml(err.message || 'Não foi possível consultar as reservas pendentes.')}`,
+        parse_mode: 'HTML'
+      });
+      return { ok: false, command: cmd, error: err.message };
+    }
   }
 
   if (cmd === '/pagar' || cmd === '/cancelar') {
